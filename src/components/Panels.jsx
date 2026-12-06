@@ -4,6 +4,7 @@ import { CheckCircle2, Clock3, Loader2, Zap } from "lucide-react";
 import { MARKETS, TRIGGER_GRACE, explorer } from "../config.js";
 import { deposit, expireCover, friendlyError, triggerCover, withdraw } from "../chain.js";
 import { Mark } from "./Mark.jsx";
+import { VaultChart } from "./VaultChart.jsx";
 import { USDC, duration, pct, price as fmtPrice, short, usd, usdc, when } from "../format.js";
 
 const useNow = () => {
@@ -173,7 +174,7 @@ function StatusChip({ s }) {
 }
 
 export function Vault({ state }) {
-  const { protocol, account, wallet, connection, refresh } = state;
+  const { protocol, account, wallet, connection, refresh, allCovers } = state;
   const { setVisible } = useWalletModal();
   const [amount, setAmount] = useState("500");
   const [busy, setBusy] = useState(null);
@@ -228,6 +229,7 @@ export function Vault({ state }) {
           <Big label="Paid to traders" value={usdc(config.totalPayouts)} tone="wire" />
           <Big label="Share price" value={`${sharePrice.toFixed(4)} USDC`} />
         </dl>
+        <VaultChart covers={allCovers} />
       </div>
       <div className="card grid content-start gap-3 p-4 sm:p-5">
         <div className="flex justify-between text-[13px]">
