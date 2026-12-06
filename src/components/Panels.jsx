@@ -90,7 +90,7 @@ export function MyCovers({ state }) {
           {notice.sig && <a className="underline underline-offset-4" href={explorer("tx", notice.sig)} target="_blank" rel="noreferrer">View transaction</a>}
         </p>
       )}
-      <ul className="grid gap-3 md:grid-cols-[repeat(auto-fit,minmax(340px,1fr))]">
+      <ul className={`grid gap-3 md:grid-cols-[repeat(auto-fit,minmax(340px,1fr))] ${myCovers.length === 1 ? "max-w-[720px]" : ""}`}>
         {myCovers.map((c) => {
           const market = marketOf(protocol, c);
           const live = market ? prices[market.symbol] : null;

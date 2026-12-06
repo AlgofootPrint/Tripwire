@@ -10,6 +10,7 @@ import { realisedVol } from "../pricing.js";
 import { USDC, duration as fmtDuration, pct, price as fmtPrice, usd, when } from "../format.js";
 import { PriceChart } from "./PriceChart.jsx";
 import { Mark } from "./Mark.jsx";
+import { coverState } from "./Panels.jsx";
 
 const DURATIONS = [
   { label: "15m", long: "15 minutes", s: 900 },
@@ -232,7 +233,7 @@ export function CoverBuilder({ state, onBought }) {
             </div>
           </div>
         )}
-        <Latest covers={allCovers} protocol={protocol} />
+        <Latest covers={allCovers} protocol={protocol} prices={prices} />
       </div>
 
       <div className="card flex min-w-0 flex-col gap-4 p-4 sm:p-5">
@@ -355,7 +356,7 @@ export function CoverBuilder({ state, onBought }) {
             <dl className="mt-2 grid grid-cols-3 gap-2 text-[12px]">
               <div><dt className="text-faint">Trigger</dt><dd className="font-mono text-fg">{fmtPrice(notice.trigger)}</dd></div>
               <div><dt className="text-faint">Pays</dt><dd className="font-mono text-fg">{usd(notice.payout)}</dd></div>
-              <div><dt className="text-faint">Ends</dt><dd className="font-mono text-fg">{when(notice.ends)}</dd></div>
+              <div><dt className="text-faint">Ends</dt><dd className="whitespace-nowrap font-mono text-fg">{when(notice.ends)}</dd></div>
             </dl>
             <p className="mt-2 text-[12px] leading-relaxed text-muted">
               Starts at the next Pyth update, usually within a minute. If {notice.symbol} {notice.side === "long" ? "falls" : "rises"} to the trigger, {usd(notice.payout)} is paid to your wallet automatically.
@@ -380,9 +381,12 @@ export function CoverBuilder({ state, onBought }) {
   );
 }
 
-function Latest({ covers, protocol }) {
+function Latest({ covers, protocol, prices }) {
   if (!covers?.length) return null;
-  const sym = (c) => protocol?.markets?.find((m) => m.address.equals(c.market))?.symbol ?? "?";
+  const marketOf = (c) => protocol?.markets?.find((m) => m.address.equals(c.market));
+  const sym = (c) => marketOf(c)?.symbol ?? "?";
+  const now = Date.now() / 1000;
+  const tone = { paid: "text-safe", touched: "text-wire", active: "text-fg", starting: "text-amber", armable: "text-amber" };
   return (
     <div className="mt-5">
       <div className="eyebrow mb-2">Latest on Tripwire</div>
@@ -395,7 +399,10 @@ function Latest({ covers, protocol }) {
             </span>
             <span className="flex shrink-0 items-center gap-3 font-mono text-[12px]">
               <span className="text-muted">{usd(c.premium / USDC)} → {usd(c.payout / USDC)}</span>
-              <span className={c.status === 1 ? "text-safe" : c.status >= 2 ? "text-faint" : "text-fg"}>{c.status === 1 ? "PAID" : c.status === 2 ? "EXPIRED" : c.status === 3 ? "VOIDED" : c.armedAt ? "LIVE" : "STARTING"}</span>
+              {(() => {
+                const s = coverState(c, prices[sym(c)], now);
+                return <span className={`uppercase ${tone[s.key] ?? "text-faint"}`}>{s.label}</span>;
+              })()}
             </span>
           </li>
         ))}
