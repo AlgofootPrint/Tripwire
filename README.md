@@ -83,9 +83,11 @@ node scripts/keeper.mjs           # KEEPER_KEYPAIR='[..]' optional ADMIN_KEYPAIR
 Build and test the program with the official Anchor image:
 
 ```bash
-docker run --rm -v "$PWD:/work" -w /work solanafoundation/anchor:v0.32.1 anchor build
+docker run --rm -v "$PWD:/work" -w /work solanafoundation/anchor:v0.32.1 anchor build      # IDL + test binary
 docker run --rm -v "$PWD:/work" -w /work/tests-rs solanafoundation/anchor:v0.32.1 cargo test
 ```
+
+Devnet (Agave 4.x) only accepts **SBPF v3** programs. Build the deployable binary with the Agave 4 toolchain (`cargo-build-sbf --arch v3`, platform-tools v1.53) and deploy it with the Agave 4 CLI. Older CLIs reject the v3 file locally, and the cluster rejects v0 to v2 with "Detected sbpf_version required by the executable which are not enabled".
 
 ## Credits
 

@@ -3,6 +3,7 @@ import { WalletMultiButton } from "@solana/wallet-adapter-react-ui";
 import { Code2 } from "lucide-react";
 import { useTripwire } from "./useTripwire.js";
 import { CoverBuilder } from "./components/CoverBuilder.jsx";
+import { HeroDemo } from "./components/HeroDemo.jsx";
 import { Activity, MyCovers, Vault } from "./components/Panels.jsx";
 import { CLUSTER, MARKETS, PROGRAM_ID, explorer } from "./config.js";
 import { price as fmtPrice, usdc } from "./format.js";
@@ -57,26 +58,37 @@ export default function App() {
         </div>
       ))}
       <main className="flex-1">
-        <section className="py-8 sm:py-12">
-          <h1 className="max-w-3xl text-[34px] font-semibold leading-[1.08] sm:text-[52px]">
-            Your liquidation, <span className="text-wire">insured.</span>
-          </h1>
-          <p className="mt-4 max-w-2xl text-[16px] leading-relaxed text-muted sm:text-[18px]">
-            Set a tripwire at your perp liquidation price. If the market touches it before your cover ends, Tripwire pays you
-            automatically, proven by the Pyth price on Solana. No claims process, no one decides.
-          </p>
-          {protocol?.deployed && (
-            <p className="mt-4 flex flex-wrap gap-x-5 gap-y-1 text-[13px] text-faint">
-              <span><span className="font-mono text-fg">{protocol.config.coverCount}</span> covers written</span>
-              <span><span className="font-mono text-fg">{usdc(protocol.config.totalPayouts)}</span> paid to traders</span>
-              <span><span className="font-mono text-fg">{usdc(protocol.vaultAmount)}</span> in the underwriter vault</span>
+        <section className="grid items-center gap-8 py-10 sm:py-14 lg:grid-cols-[minmax(0,1.05fr)_minmax(0,0.95fr)] lg:gap-12">
+          <div>
+            <p className="eyebrow rise">Liquidation cover · Solana</p>
+            <h1 className="display rise rise-1 mt-4 text-[52px] sm:text-[76px]">
+              Your liquidation, <em>insured.</em>
+            </h1>
+            <p className="rise rise-2 mt-5 max-w-xl text-[16px] leading-relaxed text-muted sm:text-[18px]">
+              Set a tripwire at your perp liquidation price. If the market touches it before your cover ends, Tripwire pays you
+              in seconds, proven by the Pyth price on Solana. No claims, no committee.
             </p>
-          )}
+            <div className="rise rise-3 mt-7 flex flex-wrap gap-2.5">
+              <a href="#insure" className="btn-primary h-11 w-auto px-5">Insure a position</a>
+              <button className="btn-ghost h-11 px-5 text-[14px]" onClick={() => { setTab("vault"); document.getElementById("views")?.scrollIntoView({ behavior: "smooth" }); }}>
+                Underwrite and earn premiums
+              </button>
+            </div>
+            <dl className="rise rise-4 mt-8 grid max-w-lg grid-cols-3 gap-4 border-t border-line pt-5">
+              <HeroStat label="Covers written" value={protocol?.deployed ? String(protocol.config.coverCount) : "—"} />
+              <HeroStat label="Paid to traders" value={protocol?.deployed ? usdc(protocol.config.totalPayouts) : "—"} />
+              <HeroStat label="Vault backing" value={protocol?.deployed ? usdc(protocol.vaultAmount) : "—"} />
+            </dl>
+          </div>
+          <div className="rise rise-2">
+            <HeroDemo />
+          </div>
         </section>
 
+        <div id="insure" className="scroll-mt-6" />
         <CoverBuilder state={state} onBought={() => setTab("mine")} />
 
-        <section className="mt-10" aria-label="Covers and vault">
+        <section id="views" className="mt-10 scroll-mt-6" aria-label="Covers and vault">
           <div role="tablist" aria-label="Views" className="mb-4 flex gap-1 border-b border-line">
             {TABS.map((t) => (
               <button
@@ -116,6 +128,15 @@ export default function App() {
           </a>
         </span>
       </footer>
+    </div>
+  );
+}
+
+function HeroStat({ label, value }) {
+  return (
+    <div>
+      <dt className="text-[12px] text-faint">{label}</dt>
+      <dd className="mt-1 font-mono text-[17px] tabular">{value}</dd>
     </div>
   );
 }

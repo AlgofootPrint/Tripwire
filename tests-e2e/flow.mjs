@@ -24,8 +24,8 @@ try {
   await page.getByRole("button", { name: /Get 1,000 test USDC/ }).click();
   await page.getByText("1,000 test USDC added", { exact: false }).waitFor({ timeout: 60000 });
   check("on-chain faucet mints test USDC", true);
-  await page.getByRole("button", { name: "15 min" }).click();
-  await page.getByRole("button", { name: "−3%" }).click();
+  await page.getByRole("button", { name: "15 minutes" }).click();
+  await page.getByRole("button", { name: "−5%" }).click();
   await page.locator("input").nth(1).fill("50");
   const buy = page.getByTestId("buy");
   await page.waitForFunction(() => /Buy cover for/.test(document.querySelector("[data-testid=buy]")?.textContent ?? ""), null, { timeout: 30000 });

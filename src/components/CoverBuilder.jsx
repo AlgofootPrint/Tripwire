@@ -11,17 +11,17 @@ import { USDC, duration as fmtDuration, pct, price as fmtPrice, usd, when } from
 import { PriceChart } from "./PriceChart.jsx";
 
 const DURATIONS = [
-  { label: "15 min", s: 900 },
-  { label: "1 hour", s: 3600 },
-  { label: "4 hours", s: 4 * 3600 },
-  { label: "1 day", s: 86400 },
-  { label: "3 days", s: 3 * 86400 },
-  { label: "7 days", s: 7 * 86400 },
+  { label: "15m", long: "15 minutes", s: 900 },
+  { label: "1h", long: "1 hour", s: 3600 },
+  { label: "4h", long: "4 hours", s: 4 * 3600 },
+  { label: "1d", long: "1 day", s: 86400 },
+  { label: "3d", long: "3 days", s: 3 * 86400 },
+  { label: "7d", long: "7 days", s: 7 * 86400 },
 ];
 const DEFAULT_CONFIG = { spreadBps: 1000, minPremiumBps: 25, maxUtilizationBps: 8000 };
 
 export function CoverBuilder({ state, onBought }) {
-  const { protocol, prices, account, wallet, connection, refresh } = state;
+  const { protocol, prices, account, wallet, connection, refresh, allCovers } = state;
   const { setVisible } = useWalletModal();
   const [symbol, setSymbol] = useState("SOL");
   const [side, setSide] = useState("long");
@@ -71,7 +71,7 @@ export function CoverBuilder({ state, onBought }) {
   // Suggest a trigger 8% away when the market or side changes.
   useEffect(() => {
     if (!spot) return;
-    setTrigger((t) => (t === "" ? suggest(spot, side, 0.08) : t));
+    setTrigger((t) => (t === "" ? suggest(spot, side, 0.12) : t));
   }, [spot, side]);
 
   const triggerNum = Number(trigger);
@@ -173,7 +173,7 @@ export function CoverBuilder({ state, onBought }) {
 
   return (
     <section className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_400px]" aria-labelledby="cover-title">
-      <div className="card p-4 sm:p-5">
+      <div className="card flex flex-col p-4 sm:p-5">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div role="group" aria-label="Market" className="flex gap-1.5">
             {MARKETS.map((m) => (
@@ -231,6 +231,7 @@ export function CoverBuilder({ state, onBought }) {
             </div>
           </div>
         )}
+        <Latest covers={allCovers} protocol={protocol} />
       </div>
 
       <div className="card flex flex-col gap-4 p-4 sm:p-5">
@@ -264,7 +265,7 @@ export function CoverBuilder({ state, onBought }) {
           <span className="label">Trigger price (your liquidation)</span>
           <input className="field" inputMode="decimal" value={trigger} onChange={(e) => setTrigger(e.target.value.replace(/[^0-9.]/g, ""))} aria-describedby="trigger-help" />
           <span id="trigger-help" className="flex flex-wrap gap-1.5">
-            {[0.03, 0.05, 0.1, 0.15].map((d) => (
+            {[0.05, 0.1, 0.12, 0.2].map((d) => (
               <button key={d} className="chip h-7 text-[12px]" onClick={() => spot && setTrigger(suggest(spot, side, d))}>
                 {side === "long" ? "−" : "+"}
                 {d * 100}%
@@ -280,9 +281,9 @@ export function CoverBuilder({ state, onBought }) {
 
         <div className="grid gap-1.5">
           <span className="label" id="dur-label">Cover for</span>
-          <div role="group" aria-labelledby="dur-label" className="flex flex-wrap gap-1.5">
+          <div role="group" aria-labelledby="dur-label" className="grid grid-cols-6 gap-1">
             {DURATIONS.map((d) => (
-              <button key={d.s} className="chip" aria-pressed={dur === d.s} onClick={() => setDur(d.s)}>
+              <button key={d.s} className="chip justify-center px-0 font-mono" aria-pressed={dur === d.s} aria-label={d.long} onClick={() => setDur(d.s)}>
                 {d.label}
               </button>
             ))}
@@ -357,6 +358,30 @@ export function CoverBuilder({ state, onBought }) {
         )}
       </div>
     </section>
+  );
+}
+
+function Latest({ covers, protocol }) {
+  if (!covers?.length) return null;
+  const sym = (c) => protocol?.markets?.find((m) => m.address.equals(c.market))?.symbol ?? "?";
+  return (
+    <div className="mt-auto pt-4">
+      <div className="eyebrow mb-2">Latest on Tripwire</div>
+      <ul className="grid gap-1.5">
+        {covers.slice(0, 4).map((c) => (
+          <li key={c.address.toBase58()} className="flex items-center justify-between gap-3 rounded-lg border border-line px-3 py-2 text-[13px]">
+            <span className="truncate">
+              <span className={c.direction === 0 ? "text-sky" : "text-amber"}>{c.direction === 0 ? "Long" : "Short"}</span> {sym(c)} · trigger{" "}
+              <span className="font-mono">{fmtPrice(c.barrier * 10 ** c.expo)}</span>
+            </span>
+            <span className="flex shrink-0 items-center gap-3 font-mono text-[12px]">
+              <span className="text-muted">{usd(c.premium / USDC)} → {usd(c.payout / USDC)}</span>
+              <span className={c.status === 1 ? "text-safe" : c.status === 2 ? "text-faint" : "text-fg"}>{c.status === 1 ? "PAID" : c.status === 2 ? "EXPIRED" : "LIVE"}</span>
+            </span>
+          </li>
+        ))}
+      </ul>
+    </div>
   );
 }
 

@@ -1,0 +1,60 @@
+import React from "react";
+
+/**
+ * A looping 7-second story of the product: a long position, its tripwire at
+ * the liquidation price, a sharp wick through it, and the cover paying out.
+ * Pure SVG + CSS; static (final frame) under prefers-reduced-motion.
+ */
+export function HeroDemo() {
+  // Price path: drifts, then wicks down through the wire at y=150, recovers.
+  const path =
+    "M0,92 C30,88 48,70 72,76 S110,96 136,84 S176,58 204,66 S236,92 258,98 S284,104 296,112 L312,170 L326,128 S350,110 372,116 S404,96 432,100";
+  return (
+    <figure className="hero-demo card relative overflow-hidden p-0" aria-label="Animated example: SOL wicks down through a long position's liquidation price and Tripwire pays 500 dollars">
+      <div className="flex items-center justify-between border-b border-line px-4 py-2.5 text-[12px]">
+        <span className="flex items-center gap-2 font-mono text-muted">
+          <span className="size-1.5 rounded-full bg-safe" aria-hidden /> SOL-PERP · 8× long
+        </span>
+        <span className="font-mono text-faint">liq −12% · cover $500 · 1d</span>
+      </div>
+      <svg viewBox="0 0 432 210" className="block h-auto w-full" aria-hidden="true">
+        <defs>
+          <linearGradient id="hd-line" x1="0" x2="1">
+            <stop offset="0" stopColor="#eceef1" stopOpacity="0.25" />
+            <stop offset="1" stopColor="#eceef1" />
+          </linearGradient>
+          <filter id="hd-glow" x="-20%" y="-200%" width="140%" height="500%">
+            <feGaussianBlur stdDeviation="3" result="b" />
+            <feMerge>
+              <feMergeNode in="b" />
+              <feMergeNode in="SourceGraphic" />
+            </feMerge>
+          </filter>
+        </defs>
+        {[40, 80, 120, 160].map((y) => (
+          <line key={y} x1="0" x2="432" y1={y} y2={y} stroke="rgb(255 255 255 / 0.04)" />
+        ))}
+        <line className="hd-wire" x1="0" x2="432" y1="150" y2="150" stroke="#ff5a36" strokeWidth="2" strokeDasharray="7 6" filter="url(#hd-glow)" />
+        <text x="8" y="143" fill="#ff5a36" fontSize="10" fontFamily="var(--font-mono)" letterSpacing="0.06em">
+          LIQUIDATION −12% · $54.20
+        </text>
+        <path className="hd-price" d={path} fill="none" stroke="url(#hd-line)" strokeWidth="2.25" strokeLinecap="round" strokeLinejoin="round" pathLength="1" />
+        <circle className="hd-hit" cx="306" cy="150" r="5" fill="#ff5a36" />
+        <circle className="hd-ring" cx="306" cy="150" r="5" fill="none" stroke="#ff5a36" strokeWidth="2" />
+      </svg>
+      <div className="hd-stamp absolute right-4 top-14 flex items-center gap-2.5 rounded-xl border border-safe/40 bg-canvas/90 px-3.5 py-2.5 backdrop-blur" aria-hidden="true">
+        <span className="grid size-8 place-items-center rounded-lg bg-safe font-mono text-[15px] font-bold text-safe-ink">$</span>
+        <span>
+          <span className="block text-[13px] font-semibold text-safe">Paid $500.00</span>
+          <span className="block font-mono text-[11px] text-muted">to your wallet · 0.4s</span>
+        </span>
+      </div>
+      <figcaption className="flex items-center justify-between border-t border-line px-4 py-2.5 text-[12px] text-muted">
+        <span>
+          Premium <span className="font-mono text-fg">$27</span> → payout <span className="font-mono text-fg">$500</span>
+        </span>
+        <span className="font-mono text-faint">proof: Pyth on Solana</span>
+      </figcaption>
+    </figure>
+  );
+}
