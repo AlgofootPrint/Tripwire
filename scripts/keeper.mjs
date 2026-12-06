@@ -124,9 +124,13 @@ for (const m of MARKETS)
   }, "confirmed");
 
 let lastVol = 0;
+let lastLoad = 0;
 while (Date.now() < runUntil) {
   try {
-    await loadCovers();
+    if (Date.now() - lastLoad > 30_000) {
+      await loadCovers();
+      lastLoad = Date.now();
+    }
     const infos = await connection.getMultipleAccountsInfo(MARKETS.map((m) => m.priceAccount), "confirmed");
     infos.forEach((info, i) => {
       const p = info && parsePrice(info.data);
@@ -140,7 +144,7 @@ while (Date.now() < runUntil) {
   } catch (e) {
     log("loop error", e.message.split("\n")[0]);
   }
-  await new Promise((r) => setTimeout(r, 5000));
+  await new Promise((r) => setTimeout(r, 8000));
 }
 log("keeper run finished");
 process.exit(0);

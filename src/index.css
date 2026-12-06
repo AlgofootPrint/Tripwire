@@ -19,6 +19,7 @@
   --color-faint: #878d97;
   --color-wire: #ff5a36;
   --color-wire-soft: rgb(255 90 54 / 0.12);
+  --color-wire-ink: #1a0703;
   --color-safe: #c2f25f;
   --color-safe-ink: #0d1404;
   --color-safe-soft: rgb(194 242 95 / 0.1);
@@ -54,7 +55,7 @@
   .chip { @apply inline-flex h-8 items-center rounded-lg border border-line px-2.5 text-[13px] text-muted transition-colors; }
   .chip:hover { @apply border-line-strong text-fg; }
   .chip[aria-pressed="true"] { @apply border-wire/50 bg-wire-soft text-fg; }
-  .btn-primary { @apply inline-flex h-12 w-full items-center justify-center gap-2 rounded-xl bg-wire px-4 text-[15px] font-semibold text-white transition-[filter,opacity]; }
+  .btn-primary { @apply inline-flex h-12 w-full items-center justify-center gap-2 rounded-xl bg-wire px-4 text-[15px] font-semibold text-wire-ink transition-[filter,opacity]; }
   .btn-primary:hover:not(:disabled) { filter: brightness(1.08); }
   .btn-primary:disabled { opacity: 0.45; cursor: not-allowed; }
   .btn-ghost { @apply inline-flex h-9 items-center justify-center gap-1.5 rounded-lg border border-line-strong px-3 text-[13px] font-medium text-fg transition-colors; }

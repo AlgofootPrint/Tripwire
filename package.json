@@ -8,7 +8,9 @@
     "build": "vite build",
     "preview": "vite preview --host 127.0.0.1 --port 5181",
     "test": "node --test tests-js/pricing.test.mjs",
-    "keeper": "node scripts/keeper.mjs"
+    "keeper": "node scripts/keeper.mjs",
+    "test:e2e": "node tests-e2e/flow.mjs",
+    "test:a11y": "node tests-e2e/a11y.mjs"
   },
   "dependencies": {
     "@coral-xyz/anchor": "0.32.1",
@@ -28,6 +30,7 @@
     "react-dom": "19.2.7"
   },
   "devDependencies": {
+    "@axe-core/playwright": "4.10.2",
     "@tailwindcss/vite": "4.3.5",
     "@vitejs/plugin-react": "6.3.1",
     "playwright": "1.58.2",

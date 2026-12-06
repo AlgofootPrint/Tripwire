@@ -131,7 +131,7 @@ export function MyCovers({ state }) {
 
 function StatusChip({ s }) {
   const style =
-    s.key === "touched" ? "bg-wire text-white" : s.key === "paid" ? "bg-safe-soft text-safe" : s.key === "active" ? "bg-raised text-fg" : "bg-raised text-muted";
+    s.key === "touched" ? "bg-wire text-wire-ink" : s.key === "paid" ? "bg-safe-soft text-safe" : s.key === "active" ? "bg-raised text-fg" : "bg-raised text-muted";
   return (
     <span className={`inline-flex shrink-0 items-center gap-1 rounded-md px-2 py-0.5 text-[12px] font-medium ${style}`}>
       {s.key === "paid" ? <CheckCircle2 size={12} aria-hidden /> : s.key === "active" ? <Clock3 size={12} aria-hidden /> : null}
