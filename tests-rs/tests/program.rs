@@ -553,6 +553,19 @@ fn stale_price_purchase_is_voided_not_paid() {
     e.price_at(54.0);
     let t = e.trigger_ix(c, u_usdc);
     e.fails(&[t.clone()], &[&lp], "NotArmed");
+    // Regression: arming through a self-posted (foreign) Pyth account holding
+    // an older, pre-crash update is refused; arming must use the pinned feed.
+    let foreign = Pubkey::new_unique();
+    let mut acct = e.svm.get_account(&e.price).unwrap();
+    let saved = acct.data.clone();
+    e.set_price(Px { price: px(60.0), conf: 0, publish: now + 1, feed: feed(), full: true, owner: PYTH_RECEIVER });
+    acct.data = e.svm.get_account(&e.price).unwrap().data;
+    e.svm.set_account(foreign, acct.clone()).unwrap();
+    acct.data = saved;
+    e.svm.set_account(e.price, acct).unwrap();
+    let mut sneaky = e.arm_ix(c, u_usdc);
+    sneaky.accounts[3].pubkey = foreign;
+    e.fails(&[sneaky], &[&user], "PriceAccountNotPinned");
     let arm = e.arm_ix(c, u_usdc);
     e.ok(&[arm], &[&lp]);
     let voided: tripwire::Cover = e.fetch(&c);

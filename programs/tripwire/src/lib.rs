@@ -310,7 +310,7 @@ pub mod tripwire {
     /// side, the cover is armed. If the barrier was already crossed (the buyer
     /// priced off a stale update after the market had moved), the cover is
     /// voided and the premium refunded: buying on stale prices cannot win.
-    pub fn arm(ctx: Context<Trigger>) -> Result<()> {
+    pub fn arm(ctx: Context<Arm>) -> Result<()> {
         let cover = &ctx.accounts.cover;
         require!(cover.status == CoverStatus::Active as u8, TripwireError::NotActive);
         require!(cover.armed_at == 0, TripwireError::AlreadyArmed);
@@ -805,6 +805,26 @@ pub struct Trigger<'info> {
     #[account(mut)]
     pub cover: Box<Account<'info, Cover>>,
     /// CHECK: parsed and validated by `read_price` (owner, verification, feed).
+    pub price_update: UncheckedAccount<'info>,
+    #[account(mut, address = config.vault)]
+    pub vault: Box<Account<'info, TokenAccount>>,
+    #[account(mut, address = cover.payout_account)]
+    pub payout_account: Box<Account<'info, TokenAccount>>,
+    pub token_program: Program<'info, Token>,
+}
+
+/// Same accounts as `Trigger`, but the price must come from the market's
+/// pinned Pyth account, so nobody can arm with a self-posted older update.
+#[derive(Accounts)]
+pub struct Arm<'info> {
+    #[account(mut, seeds = [b"config"], bump = config.bump)]
+    pub config: Box<Account<'info, Config>>,
+    #[account(mut, address = cover.market)]
+    pub market: Box<Account<'info, Market>>,
+    #[account(mut)]
+    pub cover: Box<Account<'info, Cover>>,
+    /// CHECK: pinned to the market's price account; parsed by `read_price`.
+    #[account(address = market.price_account @ TripwireError::PriceAccountNotPinned)]
     pub price_update: UncheckedAccount<'info>,
     #[account(mut, address = config.vault)]
     pub vault: Box<Account<'info, TokenAccount>>,
