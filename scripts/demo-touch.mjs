@@ -7,7 +7,7 @@ import { Keypair, LAMPORTS_PER_SOL, SystemProgram, Transaction, sendAndConfirmTr
 import { TOKEN_PROGRAM_ID, createAssociatedTokenAccountIdempotentInstruction, getAssociatedTokenAddressSync } from "@solana/spl-token";
 import { CONFIG, MARKETS, USDC_MINT, VAULT, connect, loadKeypair, log, marketPda, pda } from "./lib.mjs";
 
-const distance = Number(process.argv[2] ?? 0.15) / 100;
+const distance = Number(process.argv[2] ?? 1.05) / 100;
 const sponsor = loadKeypair("SPONSOR_KEYPAIR", `${homedir()}/.tripwire-keys/sponsor.json`);
 const trader = Keypair.generate();
 const { connection, program } = connect(trader);
@@ -28,7 +28,7 @@ for (const [direction, barrier] of [[0, Math.round(price * (1 - distance))], [1,
   idBuf.writeBigUInt64LE(BigInt(id));
   const cover = pda(Buffer.from("cover"), trader.publicKey.toBuffer(), idBuf);
   const sig = await program.methods
-    .buyCover(new BN(id), direction, new BN(barrier), new BN(Math.floor(Date.now() / 1000) + 900), new BN(100_000_000), new BN(95_000_000))
+    .buyCover(new BN(id), direction, new BN(barrier), new BN(Math.floor(Date.now() / 1000) + 3600), new BN(100_000_000), new BN(95_000_000))
     .accountsStrict({ buyer: trader.publicKey, config: CONFIG, market: marketPda(sol.feedId), priceUpdate: sol.priceAccount, vault: VAULT, buyerUsdc: ata, cover, tokenProgram: TOKEN_PROGRAM_ID, systemProgram: SystemProgram.programId })
     .rpc();
   const c = await program.account.cover.fetch(cover);

@@ -234,6 +234,11 @@ impl Env {
             data: ix::Trigger {}.data(),
         }
     }
+    fn arm_ix(&self, cover: Pubkey, payout_account: Pubkey) -> Instruction {
+        let mut i = self.trigger_ix(cover, payout_account);
+        i.data = ix::Arm {}.data();
+        i
+    }
     fn expire_ix(&self, cover: Pubkey) -> Instruction {
         Instruction {
             program_id: tripwire::ID,
@@ -245,7 +250,7 @@ impl Env {
         Instruction {
             program_id: tripwire::ID,
             accounts: acc::UpdateMarket { admin: *admin, config: self.config, market: self.market }.to_account_metas(None),
-            data: ix::UpdateMarket { params: market_params(vol_bps) }.data(),
+            data: ix::UpdateMarket { params: market_params(vol_bps, self.price) }.data(),
         }
     }
 
@@ -273,7 +278,7 @@ impl Env {
             program_id: tripwire::ID,
             accounts: acc::AddMarket { admin, config: self.config, market: self.market, system_program: system_program::ID }
                 .to_account_metas(None),
-            data: ix::AddMarket { feed_id: feed(), params: market_params(8000) }.data(),
+            data: ix::AddMarket { feed_id: feed(), params: market_params(8000, self.price) }.data(),
         };
         let a = self.admin.insecure_clone();
         self.ok(&[init, add], &[&a]);
@@ -289,10 +294,11 @@ impl Env {
     }
 }
 
-fn market_params(vol_bps: u32) -> MarketParams {
+fn market_params(vol_bps: u32, price_account: Pubkey) -> MarketParams {
     let mut symbol = [0u8; 12];
     symbol[..3].copy_from_slice(b"SOL");
     MarketParams {
+        price_account,
         symbol,
         vol_bps,
         min_duration: 600,
@@ -352,14 +358,24 @@ fn full_lifecycle() {
     let cfg: tripwire::Config = e.fetch(&e.config);
     assert_eq!(cfg.locked, payout);
 
-    // $55.01 is not a touch.
+    // Cover starts only at the next Pyth update after the purchase price.
+    let t = e.trigger_ix(c1, u_usdc);
+    let arm = e.arm_ix(c1, u_usdc);
+    e.fails(&[t.clone()], &[&lp], "NotArmed");
+    e.fails(&[arm.clone()], &[&lp], "PriceNotNewer");
     let now = e.now();
+    e.set_now(now + 60);
+    e.price_at(58.0);
+    e.ok(&[arm.clone()], &[&lp]);
+    let armed: tripwire::Cover = e.fetch(&c1);
+    assert_eq!(armed.armed_at, now + 60);
+    e.fails(&[arm.clone()], &[&lp], "AlreadyArmed");
+    // $55.01 is not a touch.
     e.set_now(now + 600);
     e.price_at(55.01);
-    let t = e.trigger_ix(c1, u_usdc);
     e.fails(&[t.clone()], &[&lp], "NotTouched");
-    // A touch from before the purchase does not count.
-    e.set_price(Px { price: px(54.0), conf: 0, publish: cover.start - 1, feed: feed(), full: true, owner: PYTH_RECEIVER });
+    // A touch not newer than the arming update does not count.
+    e.set_price(Px { price: px(54.0), conf: 0, publish: armed.armed_at, feed: feed(), full: true, owner: PYTH_RECEIVER });
     e.fails(&[t.clone()], &[&lp], "OutsideWindow");
     // An attacker cannot redirect the payout.
     e.price_at(55.0);
@@ -385,10 +401,18 @@ fn full_lifecycle() {
     let c2 = e.cover_pda(&u, 2);
     let x = e.expire_ix(c2);
     e.fails(&[x.clone()], &[&lp], "NotExpired");
-    // Capital backing open cover cannot be withdrawn.
+    // Regression (withdrawal race): while cover is open, underwriters exit at
+    // worst-case value, as if every open cover pays.
     let all_shares = e.balance(&l_shares);
-    let w = e.withdraw_ix(&l, all_shares);
-    e.fails(&[w.clone()], &[&lp], "CapitalLocked");
+    let half = all_shares / 2;
+    let (assets, cfg_now): (u64, tripwire::Config) = (e.balance(&e.vault), e.fetch(&e.config));
+    let expected_out = ((half as u128) * ((assets - cfg_now.locked) as u128) / (all_shares as u128)) as u64;
+    let usdc_before = e.balance(&l_usdc);
+    let w_half = e.withdraw_ix(&l, half);
+    e.ok(&[w_half], &[&lp]);
+    assert_eq!(e.balance(&l_usdc) - usdc_before, expected_out);
+    assert!(e.balance(&e.vault) >= cfg_now.locked, "open payouts stay fully backed");
+    let w = e.withdraw_ix(&l, all_shares - half);
     let cover2: tripwire::Cover = e.fetch(&c2);
     e.set_now(cover2.expiry + 601);
     e.price_at(70.0);
@@ -398,14 +422,13 @@ fn full_lifecycle() {
     let expired: tripwire::Cover = e.fetch(&c2);
     assert_eq!(expired.status, 2);
 
-    // Underwriter exits with deposit + premiums - payout.
-    let vault_now = e.balance(&e.vault);
+    // After settlement the remaining underwriter takes everything left:
+    // in total, deposit + premiums - payout.
     e.ok(&[w], &[&lp]);
     assert_eq!(e.balance(&e.vault), 0);
-    assert_eq!(e.balance(&l_usdc), vault_now);
     let cfg: tripwire::Config = e.fetch(&e.config);
     assert_eq!(cfg.cover_count, 2);
-    assert_eq!(vault_now, 1000 * USDC + cfg.total_premiums - payout);
+    assert_eq!(e.balance(&l_usdc), 1000 * USDC + cfg.total_premiums - payout);
 }
 
 #[test]
@@ -420,7 +443,21 @@ fn buy_cover_rejects_bad_oracles_terms_and_capacity() {
     let good = Px { price: px(60.0), conf: px(0.02) as u64, publish: now, feed: feed(), full: true, owner: PYTH_RECEIVER };
     let buy = |e: &Env, dir: u8, barrier: f64, duration: i64, payout: u64, max: u64| e.buy_ix(&u, 9, dir, px(barrier), duration, payout, max);
 
-    e.set_price(Px { publish: now - 121, ..good });
+    // Regression (stale-price arbitrage): prices older than 30s are refused...
+    e.set_price(Px { publish: now - 181, ..good });
+    let stale = buy(&e, 0, 55.0, 86_400, 100 * USDC, u64::MAX);
+    e.fails(&[stale], &[&user], "StalePrice");
+    // ...and a buyer cannot price from a different, self-chosen Pyth account.
+    let other = Pubkey::new_unique();
+    let mut d = e.svm.get_account(&e.price).unwrap();
+    e.set_price(Px { ..good });
+    d.data = e.svm.get_account(&e.price).unwrap().data;
+    e.svm.set_account(other, d).unwrap();
+    let mut foreign = buy(&e, 0, 55.0, 86_400, 100 * USDC, u64::MAX);
+    assert_eq!(foreign.accounts[3].pubkey, e.price);
+    foreign.accounts[3].pubkey = other;
+    e.fails(&[foreign], &[&user], "PriceAccountNotPinned");
+    e.set_price(Px { publish: now - 181, ..good });
     let b = buy(&e, 0, 55.0, 86_400, 100 * USDC, u64::MAX);
     e.fails(&[b.clone()], &[&user], "StalePrice");
     e.set_price(Px { feed: [7u8; 32], ..good });
@@ -434,7 +471,9 @@ fn buy_cover_rejects_bad_oracles_terms_and_capacity() {
     for (ix, needle) in [
         (buy(&e, 0, 61.0, 86_400, 100 * USDC, u64::MAX), "InvalidBarrier"),
         (buy(&e, 1, 59.0, 86_400, 100 * USDC, u64::MAX), "InvalidBarrier"),
-        (buy(&e, 0, 59.99, 86_400, 100 * USDC, u64::MAX), "TooLikely"),
+        (buy(&e, 0, 59.99, 86_400, 100 * USDC, u64::MAX), "TooClose"),
+        (buy(&e, 1, 60.5, 86_400, 100 * USDC, u64::MAX), "TooClose"),
+        (buy(&e, 0, 59.0, 30 * 86_400, 100 * USDC, u64::MAX), "TooLikely"),
         (buy(&e, 0, 55.0, 30, 100 * USDC, u64::MAX), "InvalidExpiry"),
         (buy(&e, 0, 55.0, 31 * 86_400, 100 * USDC, u64::MAX), "InvalidExpiry"),
         (buy(&e, 0, 55.0, 86_400, 100 * USDC, 1), "SlippageExceeded"),
@@ -485,4 +524,41 @@ fn admin_mint_is_admin_only_and_devnet_only() {
     e.ok(&[off], &[&admin]);
     let again = mint_ix(&e, &admin.pubkey(), 6 * USDC);
     e.fails(&[again], &[&admin], "FaucetDisabled");
+}
+
+/// Regression for the stale-price arbitrage: the market crashes through the
+/// barrier before the oracle updates; a buyer prices cover off the stale
+/// pre-crash update. The next update shows the touch already happened, so the
+/// cover is voided with a refund instead of paying out.
+#[test]
+fn stale_price_purchase_is_voided_not_paid() {
+    let mut e = Env::new();
+    e.bootstrap();
+    let (user, lp) = (e.user.insecure_clone(), e.lp.insecure_clone());
+    let (u, l) = (user.pubkey(), lp.pubkey());
+    let u_usdc = e.ata(&u, &e.usdc);
+    let d = e.deposit_ix(&l, 1000 * USDC);
+    e.ok(&[d], &[&lp]);
+    let now = e.now();
+    // Oracle still shows $60 from 100s ago; the real market is already at $54.
+    e.set_price(Px { price: px(60.0), conf: px(0.02) as u64, publish: now - 100, feed: feed(), full: true, owner: PYTH_RECEIVER });
+    let before = e.balance(&u_usdc);
+    let b = e.buy_ix(&u, 7, 0, px(55.0), 3_600, 300 * USDC, u64::MAX);
+    e.ok(&[b], &[&user]);
+    let c = e.cover_pda(&u, 7);
+    let bought: tripwire::Cover = e.fetch(&c);
+    assert!(bought.premium > 0);
+    // The next update reveals the crash.
+    e.set_now(now + 5);
+    e.price_at(54.0);
+    let t = e.trigger_ix(c, u_usdc);
+    e.fails(&[t.clone()], &[&lp], "NotArmed");
+    let arm = e.arm_ix(c, u_usdc);
+    e.ok(&[arm], &[&lp]);
+    let voided: tripwire::Cover = e.fetch(&c);
+    assert_eq!(voided.status, 3, "voided");
+    assert_eq!(e.balance(&u_usdc), before, "premium refunded, no payout");
+    let cfg: tripwire::Config = e.fetch(&e.config);
+    assert_eq!((cfg.locked, cfg.total_premiums, cfg.total_payouts), (0, 0, 0));
+    e.fails(&[t], &[&lp], "NotActive");
 }

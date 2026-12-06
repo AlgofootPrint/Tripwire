@@ -6,10 +6,10 @@ resolution = true
 skip-lint = false
 
 [programs.devnet]
-tripwire = "3E3UAuyVNJup2DLnCn75tkmncp3vkFWWN7KQEauGnutx"
+tripwire = "6bVG5XpoabGQvdaA8KRmQEPkgfTu5WqrYGjCiXrz4DPR"
 
 [programs.localnet]
-tripwire = "3E3UAuyVNJup2DLnCn75tkmncp3vkFWWN7KQEauGnutx"
+tripwire = "6bVG5XpoabGQvdaA8KRmQEPkgfTu5WqrYGjCiXrz4DPR"
 
 [provider]
 cluster = "devnet"

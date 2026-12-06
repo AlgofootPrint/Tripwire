@@ -1,6 +1,7 @@
 // Same pricing as the on-chain program (programs/tripwire/src/lib.rs). The
 // program is the source of truth; this mirrors it for live quotes.
 export const SECONDS_PER_YEAR = 31_536_000;
+export const MIN_DISTANCE_BPS = 100;
 
 export function normalCdf(x) {
   const z = Math.abs(x) / Math.SQRT2;
@@ -24,6 +25,7 @@ export function quotePremium({ direction, price, conf, barrier, duration, volBps
   if (direction === 0 && !(barrier < price)) return { error: "For a long, the trigger must be below the current price." };
   if (direction === 1 && !(barrier > price)) return { error: "For a short, the trigger must be above the current price." };
   if (spot <= 0) return { error: "Invalid price." };
+  if (Math.abs(barrier - price) * 10_000 < price * MIN_DISTANCE_BPS) return { error: "Set the trigger at least 1% from the current price." };
   const probability = touchProbability(spot, barrier, duration / SECONDS_PER_YEAR, volBps / 10_000);
   const rate = Math.max(probability * (1 + spreadBps / 10_000), minPremiumBps / 10_000);
   if (rate > 0.9) return { error: "This trigger is too close to insure: a touch is near-certain.", probability };

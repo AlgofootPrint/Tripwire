@@ -2,8 +2,8 @@
 
 **Your liquidation, insured.** Tripwire is liquidation cover for perp traders on Solana. You set a tripwire at your liquidation price, pay a small premium, and if the market touches that price before your cover ends, USDC lands in your wallet automatically. The touch is proven by the Pyth price on Solana. There is no claims process and no one decides.
 
-- **Live app:** https://tripwire-cover.vercel.app *(devnet, test USDC)*
-- **Program (devnet):** [`3E3UAuyVNJup2DLnCn75tkmncp3vkFWWN7KQEauGnutx`](https://explorer.solana.com/address/3E3UAuyVNJup2DLnCn75tkmncp3vkFWWN7KQEauGnutx?cluster=devnet)
+- **Live app:** coming shortly (devnet, test USDC). Run locally with `npm run dev` meanwhile.
+- **Program (devnet):** [`6bVG5XpoabGQvdaA8KRmQEPkgfTu5WqrYGjCiXrz4DPR`](https://explorer.solana.com/address/6bVG5XpoabGQvdaA8KRmQEPkgfTu5WqrYGjCiXrz4DPR?cluster=devnet)
 - Built for the Solana *Perps and Prediction Markets* hackathon, December 2026. Everything in this repository was built during the hackathon.
 
 ## The problem
@@ -16,7 +16,8 @@ A cover is a **binary touch market**: *"SOL touches $55.00 before Friday 15:00"*
 
 1. **Set the tripwire.** Pick SOL, BTC or ETH, long or short, and a trigger price. You can also import an open Pacifica position in one click; its liquidation price becomes the trigger and its margin the payout.
 2. **Pay a priced premium.** The program prices the touch probability on chain from the live Pyth price and the market's volatility. It charges the oracle's confidence interval to the buyer and refuses near-certain touches. The app shows the same quote before you sign, and a parity test keeps the browser and program identical.
-3. **Get paid on a touch.** When a Pyth price account on Solana shows the price at or through the trigger inside the cover window, **anyone** can call `trigger`, and the payout goes to the cover owner's token account. A keeper does this automatically, and the owner can do it themselves from the app.
+3. **Cover starts on the next oracle update.** A cover is *armed* by the first Pyth update published after its purchase price. If that update already shows the price past the trigger, the cover is voided and the premium refunded (see Security).
+4. **Get paid on a touch.** When a Pyth price account on Solana shows the price at or through the trigger inside the cover window, **anyone** can call `trigger`, and the payout goes to the cover owner's token account. A keeper does this automatically, and the owner can do it themselves from the app.
 
 Underwriters deposit USDC into the vault and earn every premium. Every open payout is fully collateralised, and the program refuses new cover beyond 80% utilisation. Capital backing open covers cannot be withdrawn until those covers settle.
 
@@ -26,14 +27,25 @@ Underwriters deposit USDC into the vault and earn every premium. Every open payo
 - **Pyth's sponsored price accounts live on Solana** and update continuously, so touches can be detected and settled in the same place the price is published, within seconds and for a fraction of a cent.
 - **Perp traders are already here:** Pacifica and Phoenix are Solana venues, and Tripwire reads Pacifica positions directly.
 
+## Security model
+
+Insurance sold off a lagging oracle invites one attack: buy cover after the market has already crashed through the trigger, priced off the stale pre-crash update. Tripwire closes it on chain:
+
+- **Pinned price account.** `buy_cover` prices only from the market's own Pyth sponsored price account, so a buyer cannot supply an older update of their choosing.
+- **Arm on the next update.** Cover only starts at the first Pyth update published after the purchase price (`arm`, permissionless; the keeper calls it). If that update shows the barrier already crossed, the cover is voided and the premium refunded, so buying on stale prices can never win. Touches only count after the arming update.
+- **Minimum distance.** Triggers must be at least 1% from the price, and near-certain touches (above 90%) are refused.
+- **Underwriter exits at worst-case value.** While covers are open, withdrawals value the vault as if every open cover pays, so an underwriter who sees a touch coming cannot leave the loss to others. Every open payout stays fully collateralised.
+- **Regression tests** cover each of these (`tests-rs/tests/program.rs`, including `stale_price_purchase_is_voided_not_paid`).
+
 ## How a cover settles
 
 ```
  buy_cover ──► Cover account (owner, barrier, window, payout)   premium ─► Vault
                     │                                          payout locked
+ arm (anyone) ──► next Pyth update after purchase:  safe ⇒ armed;  already crossed ⇒ voided + refund
  Pyth price account (owned by Pyth receiver, Full verification, feed = market)
                     │  price ≤ barrier (long) / ≥ barrier (short)
-                    │  start ≤ publish_time ≤ expiry
+                    │  armed_at < publish_time ≤ expiry
  trigger (anyone) ──┴──► Vault ─► owner's USDC account           status = Paid
  expire  (anyone, after expiry + 10 min grace) ──► payout unlocked status = Expired
 ```
@@ -48,7 +60,8 @@ Underwriters deposit USDC into the vault and earn every premium. Every open payo
 | `add_market`, `update_market` | admin | Feed ID, volatility, duration bounds, max payout |
 | `deposit`, `withdraw` | underwriter | Shares priced at vault value; withdrawals limited to unlocked USDC |
 | `buy_cover` | trader | Prices on chain, takes the premium, locks the payout, creates the cover |
-| `trigger` | anyone | Verifies the Pyth touch and pays the owner |
+| `arm` | anyone | Starts the cover on the next Pyth update, or voids and refunds it if the trigger was already crossed |
+| `trigger` | anyone | Verifies the Pyth touch after arming and pays the owner |
 | `expire` | anyone | Releases the payout lock of an untouched cover after the grace period |
 | `faucet`, `admin_mint` | devnet only | Test USDC; both are disabled when the faucet flag is off |
 
@@ -58,7 +71,9 @@ Underwriters deposit USDC into the vault and earn every premium. Every open payo
 
 ## Honest limits
 
-- A touch is a Pyth update at or beyond the trigger. A wick that happens entirely between two updates is not a touch.
+- A touch is a Pyth update at or beyond the trigger. A wick that happens entirely between two updates is not a touch. On devnet, sponsored price accounts update roughly every 60 to 90 seconds when the market is calm.
+- Payouts are automatic when the keeper is running. The trigger is permissionless, so the owner (or anyone) can also fire it from the app until 10 minutes after expiry.
+- The hero animation is an illustrative example, not a live position.
 - Pricing is a model with an operator-set volatility, not a market-discovered price. This version sells cover from a vault; it is not a peer-to-peer order book.
 - Tripwire pays on the oracle touch whether or not your venue liquidated you; it is cover, not a stop.
 - Devnet with test USDC. Unaudited.

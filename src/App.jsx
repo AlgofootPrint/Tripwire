@@ -24,7 +24,7 @@ export default function App() {
       <header className="flex items-center justify-between gap-3 py-4">
         <a href="/" className="flex items-center gap-2.5" aria-label="Tripwire home">
           <img src="/favicon.svg" alt="" width="28" height="28" />
-          <span className="text-[17px] font-semibold tracking-tight">Tripwire</span>
+          <span className="display text-[26px] leading-none">Trip<em>wire</em></span>
           <span className="rounded-md border border-amber/30 bg-amber/10 px-1.5 py-0.5 text-[11px] font-medium text-amber">{CLUSTER}</span>
         </a>
         <div className="flex items-center gap-2">

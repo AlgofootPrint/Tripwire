@@ -18,7 +18,8 @@ test("pricing behaves: closer, longer, more volatile => dearer; wrong side and n
   const q = { ...base, price: 6_000_000_000, conf: 0, duration: 86400, volBps: 8000, payout: 1_000_000 };
   assert.match(quotePremium({ ...q, direction: 0, barrier: 6_100_000_000 }).error, /below/);
   assert.match(quotePremium({ ...q, direction: 1, barrier: 5_900_000_000 }).error, /above/);
-  assert.match(quotePremium({ ...q, direction: 0, barrier: 5_999_000_000 }).error, /near-certain/);
+  assert.match(quotePremium({ ...q, direction: 0, barrier: 5_999_000_000 }).error, /at least 1%/);
+  assert.match(quotePremium({ ...q, direction: 0, barrier: 5_900_000_000, duration: 30 * 86400 }).error, /near-certain/);
 });
 
 test("realised volatility annualises 15-minute returns", () => {

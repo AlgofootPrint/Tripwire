@@ -21,10 +21,16 @@ const marketOf = (protocol, cover) =>
 export function coverState(cover, livePrice, now) {
   if (cover.status === 1) return { key: "paid", label: "Paid out" };
   if (cover.status === 2) return { key: "expired", label: "Expired" };
+  if (cover.status === 3) return { key: "voided", label: "Voided · refunded" };
+  if (!cover.armedAt) {
+    const ready = livePrice && livePrice.publishTime > cover.pricedAt && livePrice.publishTime <= cover.expiry;
+    if (now > cover.expiry + TRIGGER_GRACE) return { key: "releasable", label: "Ended untouched" };
+    return { key: ready ? "armable" : "starting", label: ready ? "Ready to start" : "Starting…" };
+  }
   const scale = livePrice ? 10 ** livePrice.expo : 0;
   const touched =
     livePrice &&
-    livePrice.publishTime >= cover.start &&
+    livePrice.publishTime > cover.armedAt &&
     livePrice.publishTime <= cover.expiry &&
     (cover.direction === 0 ? livePrice.price <= cover.barrier : livePrice.price >= cover.barrier);
   if (touched && now <= cover.expiry + TRIGGER_GRACE) return { key: "touched", label: "Touched: claim now" };
@@ -53,8 +59,15 @@ export function MyCovers({ state }) {
     setBusy(cover.address.toBase58());
     setNotice(null);
     try {
-      const sig = kind === "trigger" ? await triggerCover(connection, wallet, cover, market) : await expireCover(connection, wallet, cover);
-      setNotice({ ok: true, text: kind === "trigger" ? `Paid ${usdc(cover.payout)} to your wallet.` : "Collateral released to the vault.", sig });
+      const sig =
+        kind === "trigger" || kind === "arm"
+          ? await triggerCover(connection, wallet, cover, market, kind)
+          : await expireCover(connection, wallet, cover);
+      setNotice({
+        ok: true,
+        text: kind === "trigger" ? `Paid ${usdc(cover.payout)} to your wallet.` : kind === "arm" ? "Cover started." : "Collateral released to the vault.",
+        sig,
+      });
       refresh();
     } catch (e) {
       setNotice({ ok: false, text: friendlyError(e) });
@@ -113,6 +126,19 @@ export function MyCovers({ state }) {
                   {busy === c.address.toBase58() ? <Loader2 className="animate-spin" size={16} aria-hidden /> : <Zap size={16} aria-hidden />} Claim {usdc(c.payout)}
                 </button>
               )}
+              {s.key === "starting" && (
+                <p className="mt-2 text-[12px] text-muted">Starts at the next Pyth price update (usually within a minute). The keeper starts it automatically.</p>
+              )}
+              {s.key === "armable" && (
+                <button className="btn-ghost mt-3" disabled={busy !== null} onClick={() => act(c, "arm", market)}>
+                  Start cover now
+                </button>
+              )}
+              {s.key === "voided" && (
+                <p className="mt-2 text-[12px] text-muted">
+                  The first Pyth update after purchase showed the price already past the trigger, so the cover never started and your {usdc(c.premium)} premium was refunded.
+                </p>
+              )}
               {s.key === "releasable" && (
                 <button className="btn-ghost mt-3" disabled={busy !== null} onClick={() => act(c, "expire")}>
                   Release collateral
@@ -131,7 +157,7 @@ export function MyCovers({ state }) {
 
 function StatusChip({ s }) {
   const style =
-    s.key === "touched" ? "bg-wire text-wire-ink" : s.key === "paid" ? "bg-safe-soft text-safe" : s.key === "active" ? "bg-raised text-fg" : "bg-raised text-muted";
+    s.key === "touched" ? "bg-wire text-wire-ink" : s.key === "paid" ? "bg-safe-soft text-safe" : s.key === "active" ? "bg-raised text-fg" : s.key === "starting" || s.key === "armable" ? "bg-amber/10 text-amber" : "bg-raised text-muted";
   return (
     <span className={`inline-flex shrink-0 items-center gap-1 rounded-md px-2 py-0.5 text-[12px] font-medium ${style}`}>
       {s.key === "paid" ? <CheckCircle2 size={12} aria-hidden /> : s.key === "active" ? <Clock3 size={12} aria-hidden /> : null}

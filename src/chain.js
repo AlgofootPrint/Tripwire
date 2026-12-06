@@ -127,6 +127,8 @@ function decodeCover(program, pubkey, data) {
     status: c.status,
     settledPrice: num(c.settledPrice),
     settledTime: num(c.settledTime),
+    pricedAt: num(c.pricedAt),
+    armedAt: num(c.armedAt),
   };
 }
 
@@ -226,10 +228,9 @@ export async function buyCover(connection, wallet, { market, direction, barrier,
   return { signature, cover: coverPda(buyer, id) };
 }
 
-export async function triggerCover(connection, wallet, cover, market) {
+export async function triggerCover(connection, wallet, cover, market, method = "trigger") {
   const program = getProgram(connection, wallet);
-  const ix = await program.methods
-    .trigger()
+  const ix = await program.methods[method]()
     .accountsStrict({
       config: CONFIG_PDA,
       market: cover.market,

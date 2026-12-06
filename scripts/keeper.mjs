@@ -56,7 +56,25 @@ async function check(market, price) {
     const start = c.start.toNumber();
     const expiry = c.expiry.toNumber();
     const touched = c.direction === 0 ? price.price <= barrier : price.price >= barrier;
-    if (touched && price.publishTime >= start && price.publishTime <= expiry && now <= expiry + TRIGGER_GRACE) {
+    const armedAt = c.armedAt.toNumber();
+    if (!armedAt) {
+      if (price.publishTime > c.pricedAt.toNumber() && price.publishTime <= expiry) {
+        inflight.add(key);
+        program.methods
+          .arm()
+          .accountsStrict({ config: CONFIG, market: c.market, cover: c.address, priceUpdate: market.priceAccount, vault: VAULT, payoutAccount: c.payoutAccount, tokenProgram: TOKEN_PROGRAM_ID })
+          .rpc()
+          .then((sig) => {
+            log(touched ? "VOIDED (already past trigger at start)" : "armed", market.symbol, key, sig);
+            if (touched) c.status = 3;
+            else c.armedAt = { toNumber: () => price.publishTime };
+          })
+          .catch((e) => log("arm failed", key, e.message.split("\n")[0]))
+          .finally(() => inflight.delete(key));
+      }
+      continue;
+    }
+    if (touched && price.publishTime > armedAt && price.publishTime <= expiry && now <= expiry + TRIGGER_GRACE) {
       inflight.add(key);
       program.methods
         .trigger()
@@ -105,7 +123,7 @@ async function updateVol() {
       const target = Math.round(Math.min(30_000, Math.max(m.floorBps, rv * 1.1 * 10_000)) / 100) * 100;
       const current = (await adminProgram.account.market.fetch(marketPda(m.feedId))).volBps;
       if (Math.abs(target - current) / current < 0.1) continue;
-      const params = { symbol: symbolBytes(m.symbol), volBps: target, minDuration: new BN(600), maxDuration: new BN(30 * 86400), maxPayout: new BN(5_000_000_000), enabled: true };
+      const params = { priceAccount: m.priceAccount, symbol: symbolBytes(m.symbol), volBps: target, minDuration: new BN(600), maxDuration: new BN(30 * 86400), maxPayout: new BN(5_000_000_000), enabled: true };
       const sig = await adminProgram.methods.updateMarket(params).accountsStrict({ admin: admin.publicKey, config: CONFIG, market: marketPda(m.feedId) }).rpc();
       log("vol", m.symbol, current, "->", target, `(realised ${(rv * 100).toFixed(0)}%)`, sig);
     } catch (e) {
@@ -117,12 +135,23 @@ async function updateVol() {
 log("keeper", keeper.publicKey.toBase58(), "admin", admin?.publicKey.toBase58() ?? "none");
 await loadCovers();
 log("active covers", covers.length);
-for (const m of MARKETS)
+if (!process.argv.includes("--once")) for (const m of MARKETS)
   connection.onAccountChange(m.priceAccount, (info) => {
     const p = parsePrice(info.data);
     if (p) check(m, p);
   }, "confirmed");
 
+if (process.argv.includes("--once")) {
+  const infos = await connection.getMultipleAccountsInfo(MARKETS.map((m) => m.priceAccount), "confirmed");
+  infos.forEach((info, i) => {
+    const p = info && parsePrice(info.data);
+    if (p) check(MARKETS[i], p);
+  });
+  await expireDue();
+  while (inflight.size) await new Promise((r) => setTimeout(r, 500));
+  log("single pass done");
+  process.exit(0);
+}
 let lastVol = 0;
 let lastLoad = 0;
 while (Date.now() < runUntil) {

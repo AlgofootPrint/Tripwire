@@ -35,7 +35,7 @@ try {
   check(`cover bought on chain (premium ${premiumText})`, true);
   await page.getByTestId("my-cover").first().waitFor({ timeout: 30000 });
   const card = await page.getByTestId("my-cover").first().innerText();
-  check("cover appears in My covers with its payout", card.includes("$50.00") && /Active|Touched/.test(card));
+  check("cover appears in My covers with its payout", card.includes("$50.00") && /Starting|Ready to start|Active|Touched/.test(card));
   await page.getByRole("tab", { name: "Underwrite" }).click();
   await page.locator("input").last().fill("100");
   await page.getByRole("button", { name: "Deposit", exact: true }).click();

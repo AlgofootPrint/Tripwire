@@ -1,21 +1,32 @@
-import React, { useMemo } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { price as fmtPrice } from "../format.js";
 
 /** 24h price path with the tripwire drawn across it and the payout zone shaded. */
 export function PriceChart({ candles, live, barrier, direction, symbol, rangeLabel = "24h ago" }) {
-  const W = 640;
-  const H = 260;
-  const pad = { l: 8, r: 72, t: 16, b: 22 };
   const points = useMemo(() => {
     const pts = candles.map((c) => ({ t: c.t, v: c.close }));
     if (live) pts.push({ t: Date.now(), v: live });
     return pts;
   }, [candles, live]);
+  // Drawn in real pixels (measured width), so labels stay readable on phones.
+  const box = useRef(null);
+  const [W, setW] = useState(640);
+  useEffect(() => {
+    const el = box.current;
+    if (!el) return;
+    const ro = new ResizeObserver(([e]) => setW(Math.max(200, Math.round(e.contentRect.width))));
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [points.length < 2]); // eslint-disable-line react-hooks/exhaustive-deps
+  const H = Math.round(Math.min(300, Math.max(200, W * 0.42)));
+  const pad = { l: 4, r: 70, t: 14, b: 22 };
 
   if (points.length < 2) {
     return (
-      <div className="grid h-[260px] place-items-center rounded-xl border border-dashed border-line text-sm text-faint">
-        Loading {symbol} price history…
+      <div ref={box} className="w-full">
+        <div className="grid h-[240px] place-items-center rounded-xl border border-dashed border-line text-sm text-faint">
+          Loading {symbol} price history…
+        </div>
       </div>
     );
   }
@@ -37,7 +48,8 @@ export function PriceChart({ candles, live, barrier, direction, symbol, rangeLab
   const ticks = [hi - span * 0.12, (hi + lo) / 2, lo + span * 0.12];
 
   return (
-    <svg viewBox={`0 0 ${W} ${H}`} className="h-auto w-full" role="img" aria-label={`${symbol} price, ${rangeLabel} to now${hasBarrier ? ` with the trigger at ${fmtPrice(barrier)}` : ""}`}>
+    <div ref={box} className="w-full">
+    <svg viewBox={`0 0 ${W} ${H}`} width={W} height={H} className="block h-auto w-full" role="img" aria-label={`${symbol} price, ${rangeLabel} to now${hasBarrier ? ` with the trigger at ${fmtPrice(barrier)}` : ""}`}>
       <defs>
         <linearGradient id="line-fade" x1="0" x2="1">
           <stop offset="0" stopColor="#eceef1" stopOpacity="0.35" />
@@ -71,5 +83,6 @@ export function PriceChart({ candles, live, barrier, direction, symbol, rangeLab
       <text x={pad.l} y={H - 6} fill="#878d97" fontSize="11">{rangeLabel}</text>
       <text x={W - pad.r} y={H - 6} fill="#878d97" fontSize="11" textAnchor="end">now</text>
     </svg>
+    </div>
   );
 }

@@ -7,7 +7,7 @@
 use anchor_lang::prelude::*;
 use anchor_spl::token::{self, Mint, MintTo, Token, TokenAccount, Transfer};
 
-declare_id!("3E3UAuyVNJup2DLnCn75tkmncp3vkFWWN7KQEauGnutx");
+declare_id!("6bVG5XpoabGQvdaA8KRmQEPkgfTu5WqrYGjCiXrz4DPR");
 
 /// Pyth Solana Receiver program (same ID on mainnet and devnet).
 pub const PYTH_RECEIVER: Pubkey = pubkey!("rec5EKMGg6MxZYaMdyBfgwp4d5rB9T1VQH5pJv5LtFJ");
@@ -16,7 +16,13 @@ pub const SECONDS_PER_YEAR: f64 = 31_536_000.0;
 /// A cover can be triggered until this long after expiry, with a touch that
 /// happened inside its window.
 pub const TRIGGER_GRACE: i64 = 600;
-pub const MAX_PRICE_AGE: i64 = 120;
+/// A purchase must be priced from a Pyth update at most this old (sponsored
+/// devnet feeds update every ~60-90s when calm). Staleness cannot be
+/// exploited because cover only starts once armed (see `arm`).
+pub const MAX_PRICE_AGE: i64 = 180;
+/// Triggers must be at least this far from the price at purchase (basis
+/// points), wider than the oracle's update lag.
+pub const MIN_DISTANCE_BPS: i64 = 100;
 pub const FAUCET_AMOUNT: u64 = 1_000 * 1_000_000;
 pub const FAUCET_COOLDOWN: i64 = 3_600;
 
@@ -157,9 +163,11 @@ pub mod tripwire {
         require!(shares > 0, TripwireError::InvalidAmount);
         let assets = ctx.accounts.vault.amount;
         let supply = ctx.accounts.share_mint.supply;
-        let amount = mul_div(shares, assets, supply)?;
+        // Exit at worst-case value: every open cover is assumed to pay. A
+        // withdrawer cannot leave a coming payout to the remaining underwriters.
         let free = assets.saturating_sub(ctx.accounts.config.locked);
-        require!(amount <= free, TripwireError::CapitalLocked);
+        let amount = mul_div(shares, free, supply)?;
+        require!(amount > 0, TripwireError::CapitalLocked);
         token::burn(
             CpiContext::new(
                 ctx.accounts.token_program.to_account_info(),
@@ -210,9 +218,14 @@ pub mod tripwire {
             duration >= market.min_duration && duration <= market.max_duration,
             TripwireError::InvalidExpiry
         );
+        // Purchases price only from the market's pinned Pyth price account, so a
+        // buyer cannot choose an older (pre-move) update.
+        require_keys_eq!(ctx.accounts.price_update.key(), market.price_account, TripwireError::PriceAccountNotPinned);
         let price = read_price(&ctx.accounts.price_update, &market.feed_id)?;
         require!(now - price.publish_time <= MAX_PRICE_AGE, TripwireError::StalePrice);
         require!(barrier > 0 && price.price > 0, TripwireError::InvalidBarrier);
+        let gap = (barrier as i128 - price.price as i128).abs();
+        require!(gap * 10_000 >= price.price as i128 * MIN_DISTANCE_BPS as i128, TripwireError::TooClose);
 
         let config = &ctx.accounts.config;
         let premium = quote_premium(
@@ -269,6 +282,8 @@ pub mod tripwire {
         cover.barrier = barrier;
         cover.expo = price.expo;
         cover.spot_at_open = price.price;
+        cover.priced_at = price.publish_time;
+        cover.armed_at = 0;
         cover.start = now;
         cover.expiry = expiry;
         cover.payout = payout;
@@ -290,8 +305,54 @@ pub mod tripwire {
         Ok(())
     }
 
+    /// Permissionless: a cover starts at the first Pyth update published after
+    /// its purchase price. If that update shows the price still on the safe
+    /// side, the cover is armed. If the barrier was already crossed (the buyer
+    /// priced off a stale update after the market had moved), the cover is
+    /// voided and the premium refunded: buying on stale prices cannot win.
+    pub fn arm(ctx: Context<Trigger>) -> Result<()> {
+        let cover = &ctx.accounts.cover;
+        require!(cover.status == CoverStatus::Active as u8, TripwireError::NotActive);
+        require!(cover.armed_at == 0, TripwireError::AlreadyArmed);
+        let price = read_price(&ctx.accounts.price_update, &ctx.accounts.market.feed_id)?;
+        require!(price.expo == cover.expo, TripwireError::InvalidPrice);
+        require!(price.publish_time > cover.priced_at && price.publish_time <= cover.expiry, TripwireError::PriceNotNewer);
+        let touched = if cover.direction == 0 { price.price <= cover.barrier } else { price.price >= cover.barrier };
+        if !touched {
+            let cover = &mut ctx.accounts.cover;
+            cover.armed_at = price.publish_time;
+            emit!(CoverArmed { cover: cover.key(), price: price.price, publish_time: price.publish_time });
+            return Ok(());
+        }
+        let (premium, payout) = (cover.premium, cover.payout);
+        let seeds: &[&[u8]] = &[b"config", &[ctx.accounts.config.bump]];
+        token::transfer(
+            CpiContext::new_with_signer(
+                ctx.accounts.token_program.to_account_info(),
+                Transfer {
+                    from: ctx.accounts.vault.to_account_info(),
+                    to: ctx.accounts.payout_account.to_account_info(),
+                    authority: ctx.accounts.config.to_account_info(),
+                },
+                &[seeds],
+            ),
+            premium,
+        )?;
+        let config = &mut ctx.accounts.config;
+        config.locked = config.locked.saturating_sub(payout);
+        config.total_premiums = config.total_premiums.saturating_sub(premium);
+        let market = &mut ctx.accounts.market;
+        market.open_payout = market.open_payout.saturating_sub(payout);
+        let cover = &mut ctx.accounts.cover;
+        cover.status = CoverStatus::Voided as u8;
+        cover.settled_price = price.price;
+        cover.settled_time = price.publish_time;
+        emit!(CoverVoided { cover: cover.key(), owner: cover.owner, refund: premium, price: price.price });
+        Ok(())
+    }
+
     /// Permissionless: anyone holding a Pyth price account that shows the
-    /// barrier was touched inside the cover's window can trigger the payout.
+    /// barrier was touched after the cover was armed can trigger the payout.
     pub fn trigger(ctx: Context<Trigger>) -> Result<()> {
         let now = Clock::get()?.unix_timestamp;
         let cover = &ctx.accounts.cover;
@@ -299,8 +360,9 @@ pub mod tripwire {
         require!(now <= cover.expiry + TRIGGER_GRACE, TripwireError::TooLate);
         let price = read_price(&ctx.accounts.price_update, &ctx.accounts.market.feed_id)?;
         require!(price.expo == cover.expo, TripwireError::InvalidPrice);
+        require!(cover.armed_at > 0, TripwireError::NotArmed);
         require!(
-            price.publish_time >= cover.start && price.publish_time <= cover.expiry,
+            price.publish_time > cover.armed_at && price.publish_time <= cover.expiry,
             TripwireError::OutsideWindow
         );
         let touched = if cover.direction == 0 {
@@ -506,6 +568,7 @@ pub struct Market {
     pub max_duration: i64,
     pub max_payout: u64,
     pub open_payout: u64,
+    pub price_account: Pubkey,
     pub enabled: bool,
     pub bump: u8,
 }
@@ -517,6 +580,7 @@ impl Market {
         self.min_duration = p.min_duration;
         self.max_duration = p.max_duration;
         self.max_payout = p.max_payout;
+        self.price_account = p.price_account;
         self.enabled = p.enabled;
     }
 }
@@ -539,6 +603,8 @@ pub struct Cover {
     pub status: u8,
     pub settled_price: i64,
     pub settled_time: i64,
+    pub priced_at: i64,
+    pub armed_at: i64,
     pub bump: u8,
 }
 
@@ -553,6 +619,7 @@ pub enum CoverStatus {
     Active = 0,
     Triggered = 1,
     Expired = 2,
+    Voided = 3,
 }
 
 #[derive(AnchorSerialize, AnchorDeserialize, Clone)]
@@ -576,6 +643,7 @@ impl ConfigParams {
 
 #[derive(AnchorSerialize, AnchorDeserialize, Clone)]
 pub struct MarketParams {
+    pub price_account: Pubkey,
     pub symbol: [u8; 12],
     pub vol_bps: u32,
     pub min_duration: i64,
@@ -782,6 +850,21 @@ pub struct CoverTriggered {
 }
 
 #[event]
+pub struct CoverArmed {
+    pub cover: Pubkey,
+    pub price: i64,
+    pub publish_time: i64,
+}
+
+#[event]
+pub struct CoverVoided {
+    pub cover: Pubkey,
+    pub owner: Pubkey,
+    pub refund: u64,
+    pub price: i64,
+}
+
+#[event]
 pub struct CoverExpired {
     pub cover: Pubkey,
     pub owner: Pubkey,
@@ -824,12 +907,22 @@ pub enum TripwireError {
     SlippageExceeded,
     #[msg("Touch is too likely to insure")]
     TooLikely,
+    #[msg("Trigger is too close to the current price (minimum 1%)")]
+    TooClose,
+    #[msg("Purchases must use the market's Pyth price account")]
+    PriceAccountNotPinned,
     #[msg("Vault capacity exceeded")]
     InsufficientCapacity,
     #[msg("Capital is locked backing open covers")]
     CapitalLocked,
     #[msg("Cover is not active")]
     NotActive,
+    #[msg("Cover is not armed yet: it starts at the next Pyth update after purchase")]
+    NotArmed,
+    #[msg("Cover is already armed")]
+    AlreadyArmed,
+    #[msg("Arming needs a Pyth update newer than the purchase price")]
+    PriceNotNewer,
     #[msg("Trigger window has closed")]
     TooLate,
     #[msg("Price update is outside the cover window")]

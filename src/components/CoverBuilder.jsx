@@ -102,7 +102,7 @@ export function CoverBuilder({ state, onBought }) {
   const maxPayout = market?.maxPayout ?? 10_000 * USDC;
   const payoutBase = Math.round(payoutNum * USDC);
   const overCapacity = capacity !== null && payoutBase > capacity;
-  const stale = live && Date.now() / 1000 - live.publishTime > 110;
+  const stale = live && Date.now() / 1000 - live.publishTime > 170;
 
   let blocker = null;
   if (!protocol) blocker = "Loading…";
@@ -157,7 +157,7 @@ export function CoverBuilder({ state, onBought }) {
         payout: payoutBase,
         maxPremium: Math.ceil(quote.premium * 1.05) + 10_000,
       });
-      setNotice({ ok: true, text: `Covered. If ${symbol} touches ${fmtPrice(triggerNum)} in the next ${fmtDuration(dur)}, ${usd(payoutNum)} is paid to your wallet automatically.`, sig: signature });
+      setNotice({ ok: true, kind: "bought", symbol, side, trigger: triggerNum, payout: payoutNum, premium: quote.premium / USDC, ends: Math.floor(Date.now() / 1000) + dur, text: `Covered. If ${symbol} touches ${fmtPrice(triggerNum)} in the next ${DURATIONS.find((d) => d.s === dur)?.long ?? fmtDuration(dur)}, ${usd(payoutNum)} is paid to your wallet automatically.`, sig: signature });
       refresh();
       onBought?.();
     } catch (e) {
@@ -172,8 +172,8 @@ export function CoverBuilder({ state, onBought }) {
   const step = !wallet.publicKey ? 1 : needsGas ? 2 : needsUsdc ? 3 : 4;
 
   return (
-    <section className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_400px]" aria-labelledby="cover-title">
-      <div className="card flex flex-col p-4 sm:p-5">
+    <section className="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1fr)_400px]" aria-labelledby="cover-title">
+      <div className="card flex min-w-0 flex-col p-4 sm:p-5">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div role="group" aria-label="Market" className="flex gap-1.5">
             {MARKETS.map((m) => (
@@ -226,7 +226,7 @@ export function CoverBuilder({ state, onBought }) {
               <p className="mt-2 font-mono text-2xl font-semibold tabular">+{usd(payoutNum - quote.premium / USDC)}</p>
               <p className="mt-1 text-[13px] text-muted">
                 {usd(payoutNum)} lands in your wallet, net of the {usd(quote.premium / USDC)} premium:{" "}
-                <span className="text-fg">{(payoutNum / (quote.premium / USDC)).toFixed(1)}×</span> what you paid.
+                <span className="text-fg">{payoutNum / (quote.premium / USDC) > 100 ? "over 100" : (payoutNum / (quote.premium / USDC)).toFixed(1)}×</span> what you paid.
               </p>
             </div>
           </div>
@@ -234,7 +234,7 @@ export function CoverBuilder({ state, onBought }) {
         <Latest covers={allCovers} protocol={protocol} />
       </div>
 
-      <div className="card flex flex-col gap-4 p-4 sm:p-5">
+      <div className="card flex min-w-0 flex-col gap-4 p-4 sm:p-5">
         <div className="flex items-center justify-between gap-2">
           <h2 id="cover-title" className="text-lg font-semibold">Insure a position</h2>
           <button className="btn-ghost" onClick={() => setImportOpen((v) => !v)} aria-expanded={importOpen}>
@@ -257,8 +257,8 @@ export function CoverBuilder({ state, onBought }) {
         )}
 
         <div role="group" aria-label="Your position" className="grid grid-cols-2 gap-2">
-          <SideButton active={side === "long"} onClick={() => { setSide("long"); setTrigger(spot ? suggest(spot, "long", 0.08) : ""); }} icon={<ArrowDownRight size={16} aria-hidden />} title="I'm long" sub="Pays if price falls to" />
-          <SideButton active={side === "short"} onClick={() => { setSide("short"); setTrigger(spot ? suggest(spot, "short", 0.08) : ""); }} icon={<ArrowUpRight size={16} aria-hidden />} title="I'm short" sub="Pays if price rises to" />
+          <SideButton active={side === "long"} onClick={() => { setSide("long"); setTrigger(spot ? suggest(spot, "long", 0.08) : ""); }} icon={<ArrowDownRight size={16} aria-hidden />} title="I'm long" sub="Pays if the price falls to your trigger" />
+          <SideButton active={side === "short"} onClick={() => { setSide("short"); setTrigger(spot ? suggest(spot, "short", 0.08) : ""); }} icon={<ArrowUpRight size={16} aria-hidden />} title="I'm short" sub="Pays if the price rises to your trigger" />
         </div>
 
         <label className="grid gap-1.5">
@@ -305,12 +305,12 @@ export function CoverBuilder({ state, onBought }) {
               </div>
               <div className="mt-1 flex items-baseline justify-between gap-2 text-[13px]">
                 <span className="text-muted">Chance of a touch (model)</span>
-                <span className="font-mono tabular">{pct(quote.probability, quote.probability < 0.01 ? 2 : 1)}</span>
+                <span className="font-mono tabular">{quote.probability < 0.0001 ? "<0.01%" : pct(quote.probability, quote.probability < 0.01 ? 2 : 1)}</span>
               </div>
               <p className="mt-2.5 border-t border-line pt-2.5 text-[13px] leading-relaxed text-muted">
                 If {symbol} {side === "long" ? "falls to" : "rises to"} <span className="font-mono text-fg">{fmtPrice(triggerNum)}</span> before{" "}
                 <span className="text-fg">{when(Math.floor(Date.now() / 1000) + dur)}</span>, the cover pays{" "}
-                <span className="text-fg">{usd(payoutNum)}</span> to your wallet. Anyone can trigger it with the Pyth price on Solana.
+                <span className="text-fg">{usd(payoutNum)}</span> to your wallet. Cover starts at the next Pyth update (usually within a minute); anyone can trigger it with the Pyth price on Solana.
               </p>
             </>
           ) : (
@@ -346,7 +346,25 @@ export function CoverBuilder({ state, onBought }) {
             {blocker && blocker !== "Loading…" ? blocker : quote?.premium ? `Buy cover for ${usd(quote.premium / USDC)}` : "Buy cover"}
           </button>
         )}
-        {notice && (
+        {notice?.kind === "bought" ? (
+          <div role="status" className="rounded-xl border border-safe/35 bg-safe-soft p-3.5" data-testid="bought">
+            <div className="flex items-center gap-2 text-[14px] font-semibold text-safe">
+              <ShieldCheck size={16} aria-hidden /> Covered.
+            </div>
+            <dl className="mt-2 grid grid-cols-3 gap-2 text-[12px]">
+              <div><dt className="text-faint">Trigger</dt><dd className="font-mono text-fg">{fmtPrice(notice.trigger)}</dd></div>
+              <div><dt className="text-faint">Pays</dt><dd className="font-mono text-fg">{usd(notice.payout)}</dd></div>
+              <div><dt className="text-faint">Ends</dt><dd className="font-mono text-fg">{when(notice.ends)}</dd></div>
+            </dl>
+            <p className="mt-2 text-[12px] leading-relaxed text-muted">
+              Starts at the next Pyth update, usually within a minute. If {notice.symbol} {notice.side === "long" ? "falls" : "rises"} to the trigger, {usd(notice.payout)} is paid to your wallet automatically.
+            </p>
+            <div className="mt-2 flex gap-4 text-[12px]">
+              <a className="text-fg underline underline-offset-4" href="#views">See it in My covers</a>
+              <a className="text-muted underline underline-offset-4" href={explorer("tx", notice.sig)} target="_blank" rel="noreferrer">View transaction</a>
+            </div>
+          </div>
+        ) : notice && (
           <p role={notice.ok ? "status" : "alert"} className={`text-[13px] ${notice.ok ? "text-safe" : "text-wire"}`}>
             {notice.text}{" "}
             {notice.sig && (
@@ -369,14 +387,14 @@ function Latest({ covers, protocol }) {
       <div className="eyebrow mb-2">Latest on Tripwire</div>
       <ul className="grid gap-1.5">
         {covers.slice(0, 4).map((c) => (
-          <li key={c.address.toBase58()} className="flex items-center justify-between gap-3 rounded-lg border border-line px-3 py-2 text-[13px]">
-            <span className="truncate">
+          <li key={c.address.toBase58()} className="flex flex-col gap-1 rounded-lg border border-line px-3 py-2 text-[13px] sm:flex-row sm:items-center sm:justify-between sm:gap-3">
+            <span className="min-w-0">
               <span className={c.direction === 0 ? "text-sky" : "text-amber"}>{c.direction === 0 ? "Long" : "Short"}</span> {sym(c)} · trigger{" "}
               <span className="font-mono">{fmtPrice(c.barrier * 10 ** c.expo)}</span>
             </span>
             <span className="flex shrink-0 items-center gap-3 font-mono text-[12px]">
               <span className="text-muted">{usd(c.premium / USDC)} → {usd(c.payout / USDC)}</span>
-              <span className={c.status === 1 ? "text-safe" : c.status === 2 ? "text-faint" : "text-fg"}>{c.status === 1 ? "PAID" : c.status === 2 ? "EXPIRED" : "LIVE"}</span>
+              <span className={c.status === 1 ? "text-safe" : c.status >= 2 ? "text-faint" : "text-fg"}>{c.status === 1 ? "PAID" : c.status === 2 ? "EXPIRED" : c.status === 3 ? "VOIDED" : c.armedAt ? "LIVE" : "STARTING"}</span>
             </span>
           </li>
         ))}

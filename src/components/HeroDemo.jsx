@@ -13,9 +13,10 @@ export function HeroDemo() {
     <figure className="hero-demo card relative overflow-hidden p-0" aria-label="Animated example: SOL wicks down through a long position's liquidation price and Tripwire pays 500 dollars">
       <div className="flex items-center justify-between border-b border-line px-4 py-2.5 text-[12px]">
         <span className="flex items-center gap-2 font-mono text-muted">
-          <span className="size-1.5 rounded-full bg-safe" aria-hidden /> SOL-PERP · 8× long
+          <span className="rounded bg-raised px-1.5 py-0.5 text-[10px] uppercase tracking-[0.1em] text-faint">Example</span>
+          SOL-PERP · 8× long
         </span>
-        <span className="font-mono text-faint">liq −12% · cover $500 · 1d</span>
+        <span className="hidden font-mono text-faint sm:inline">liq −12% · cover $500 · 1d</span>
       </div>
       <svg viewBox="0 0 432 210" className="block h-auto w-full" aria-hidden="true">
         <defs>
@@ -23,7 +24,7 @@ export function HeroDemo() {
             <stop offset="0" stopColor="#eceef1" stopOpacity="0.25" />
             <stop offset="1" stopColor="#eceef1" />
           </linearGradient>
-          <filter id="hd-glow" x="-20%" y="-200%" width="140%" height="500%">
+          <filter id="hd-glow" filterUnits="userSpaceOnUse" x="-10" y="130" width="452" height="40">
             <feGaussianBlur stdDeviation="3" result="b" />
             <feMerge>
               <feMergeNode in="b" />

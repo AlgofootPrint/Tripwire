@@ -1,5 +1,5 @@
 {
-  "address": "3E3UAuyVNJup2DLnCn75tkmncp3vkFWWN7KQEauGnutx",
+  "address": "6bVG5XpoabGQvdaA8KRmQEPkgfTu5WqrYGjCiXrz4DPR",
   "metadata": {
     "name": "tripwire",
     "version": "0.1.0",
@@ -155,6 +155,71 @@
           "type": "u64"
         }
       ]
+    },
+    {
+      "name": "arm",
+      "docs": [
+        "Permissionless: a cover starts at the first Pyth update published after",
+        "its purchase price. If that update shows the price still on the safe",
+        "side, the cover is armed. If the barrier was already crossed (the buyer",
+        "priced off a stale update after the market had moved), the cover is",
+        "voided and the premium refunded: buying on stale prices cannot win."
+      ],
+      "discriminator": [
+        230,
+        51,
+        249,
+        116,
+        166,
+        65,
+        21,
+        70
+      ],
+      "accounts": [
+        {
+          "name": "config",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  99,
+                  111,
+                  110,
+                  102,
+                  105,
+                  103
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "market",
+          "writable": true
+        },
+        {
+          "name": "cover",
+          "writable": true
+        },
+        {
+          "name": "price_update"
+        },
+        {
+          "name": "vault",
+          "writable": true
+        },
+        {
+          "name": "payout_account",
+          "writable": true
+        },
+        {
+          "name": "token_program",
+          "address": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA"
+        }
+      ],
+      "args": []
     },
     {
       "name": "buy_cover",
@@ -605,7 +670,7 @@
       "name": "trigger",
       "docs": [
         "Permissionless: anyone holding a Pyth price account that shows the",
-        "barrier was touched inside the cover's window can trigger the payout."
+        "barrier was touched after the cover was armed can trigger the payout."
       ],
       "discriminator": [
         215,
@@ -908,6 +973,19 @@
   ],
   "events": [
     {
+      "name": "CoverArmed",
+      "discriminator": [
+        166,
+        227,
+        60,
+        24,
+        169,
+        81,
+        96,
+        170
+      ]
+    },
+    {
       "name": "CoverBought",
       "discriminator": [
         128,
@@ -944,6 +1022,19 @@
         169,
         3,
         13
+      ]
+    },
+    {
+      "name": "CoverVoided",
+      "discriminator": [
+        106,
+        235,
+        148,
+        62,
+        252,
+        241,
+        123,
+        94
       ]
     },
     {
@@ -1028,51 +1119,76 @@
     },
     {
       "code": 6013,
+      "name": "TooClose",
+      "msg": "Trigger is too close to the current price (minimum 1%)"
+    },
+    {
+      "code": 6014,
+      "name": "PriceAccountNotPinned",
+      "msg": "Purchases must use the market's Pyth price account"
+    },
+    {
+      "code": 6015,
       "name": "InsufficientCapacity",
       "msg": "Vault capacity exceeded"
     },
     {
-      "code": 6014,
+      "code": 6016,
       "name": "CapitalLocked",
       "msg": "Capital is locked backing open covers"
     },
     {
-      "code": 6015,
+      "code": 6017,
       "name": "NotActive",
       "msg": "Cover is not active"
     },
     {
-      "code": 6016,
+      "code": 6018,
+      "name": "NotArmed",
+      "msg": "Cover is not armed yet: it starts at the next Pyth update after purchase"
+    },
+    {
+      "code": 6019,
+      "name": "AlreadyArmed",
+      "msg": "Cover is already armed"
+    },
+    {
+      "code": 6020,
+      "name": "PriceNotNewer",
+      "msg": "Arming needs a Pyth update newer than the purchase price"
+    },
+    {
+      "code": 6021,
       "name": "TooLate",
       "msg": "Trigger window has closed"
     },
     {
-      "code": 6017,
+      "code": 6022,
       "name": "OutsideWindow",
       "msg": "Price update is outside the cover window"
     },
     {
-      "code": 6018,
+      "code": 6023,
       "name": "NotTouched",
       "msg": "Barrier was not touched by this price"
     },
     {
-      "code": 6019,
+      "code": 6024,
       "name": "NotExpired",
       "msg": "Cover has not expired"
     },
     {
-      "code": 6020,
+      "code": 6025,
       "name": "FaucetDisabled",
       "msg": "Faucet is disabled"
     },
     {
-      "code": 6021,
+      "code": 6026,
       "name": "FaucetCooldown",
       "msg": "Faucet cooldown: try again later"
     },
     {
-      "code": 6022,
+      "code": 6027,
       "name": "MathOverflow",
       "msg": "Math overflow"
     }
@@ -1240,8 +1356,36 @@
             "type": "i64"
           },
           {
+            "name": "priced_at",
+            "type": "i64"
+          },
+          {
+            "name": "armed_at",
+            "type": "i64"
+          },
+          {
             "name": "bump",
             "type": "u8"
+          }
+        ]
+      }
+    },
+    {
+      "name": "CoverArmed",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "cover",
+            "type": "pubkey"
+          },
+          {
+            "name": "price",
+            "type": "i64"
+          },
+          {
+            "name": "publish_time",
+            "type": "i64"
           }
         ]
       }
@@ -1347,6 +1491,30 @@
       }
     },
     {
+      "name": "CoverVoided",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "cover",
+            "type": "pubkey"
+          },
+          {
+            "name": "owner",
+            "type": "pubkey"
+          },
+          {
+            "name": "refund",
+            "type": "u64"
+          },
+          {
+            "name": "price",
+            "type": "i64"
+          }
+        ]
+      }
+    },
+    {
       "name": "FaucetClaim",
       "type": {
         "kind": "struct",
@@ -1406,6 +1574,10 @@
             "type": "u64"
           },
           {
+            "name": "price_account",
+            "type": "pubkey"
+          },
+          {
             "name": "enabled",
             "type": "bool"
           },
@@ -1421,6 +1593,10 @@
       "type": {
         "kind": "struct",
         "fields": [
+          {
+            "name": "price_account",
+            "type": "pubkey"
+          },
           {
             "name": "symbol",
             "type": {

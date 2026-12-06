@@ -5,7 +5,7 @@
  * IDL can be found at `target/idl/tripwire.json`.
  */
 export type Tripwire = {
-  "address": "3E3UAuyVNJup2DLnCn75tkmncp3vkFWWN7KQEauGnutx",
+  "address": "6bVG5XpoabGQvdaA8KRmQEPkgfTu5WqrYGjCiXrz4DPR",
   "metadata": {
     "name": "tripwire",
     "version": "0.1.0",
@@ -161,6 +161,71 @@ export type Tripwire = {
           "type": "u64"
         }
       ]
+    },
+    {
+      "name": "arm",
+      "docs": [
+        "Permissionless: a cover starts at the first Pyth update published after",
+        "its purchase price. If that update shows the price still on the safe",
+        "side, the cover is armed. If the barrier was already crossed (the buyer",
+        "priced off a stale update after the market had moved), the cover is",
+        "voided and the premium refunded: buying on stale prices cannot win."
+      ],
+      "discriminator": [
+        230,
+        51,
+        249,
+        116,
+        166,
+        65,
+        21,
+        70
+      ],
+      "accounts": [
+        {
+          "name": "config",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  99,
+                  111,
+                  110,
+                  102,
+                  105,
+                  103
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "market",
+          "writable": true
+        },
+        {
+          "name": "cover",
+          "writable": true
+        },
+        {
+          "name": "priceUpdate"
+        },
+        {
+          "name": "vault",
+          "writable": true
+        },
+        {
+          "name": "payoutAccount",
+          "writable": true
+        },
+        {
+          "name": "tokenProgram",
+          "address": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA"
+        }
+      ],
+      "args": []
     },
     {
       "name": "buyCover",
@@ -611,7 +676,7 @@ export type Tripwire = {
       "name": "trigger",
       "docs": [
         "Permissionless: anyone holding a Pyth price account that shows the",
-        "barrier was touched inside the cover's window can trigger the payout."
+        "barrier was touched after the cover was armed can trigger the payout."
       ],
       "discriminator": [
         215,
@@ -914,6 +979,19 @@ export type Tripwire = {
   ],
   "events": [
     {
+      "name": "coverArmed",
+      "discriminator": [
+        166,
+        227,
+        60,
+        24,
+        169,
+        81,
+        96,
+        170
+      ]
+    },
+    {
       "name": "coverBought",
       "discriminator": [
         128,
@@ -950,6 +1028,19 @@ export type Tripwire = {
         169,
         3,
         13
+      ]
+    },
+    {
+      "name": "coverVoided",
+      "discriminator": [
+        106,
+        235,
+        148,
+        62,
+        252,
+        241,
+        123,
+        94
       ]
     },
     {
@@ -1034,51 +1125,76 @@ export type Tripwire = {
     },
     {
       "code": 6013,
+      "name": "tooClose",
+      "msg": "Trigger is too close to the current price (minimum 1%)"
+    },
+    {
+      "code": 6014,
+      "name": "priceAccountNotPinned",
+      "msg": "Purchases must use the market's Pyth price account"
+    },
+    {
+      "code": 6015,
       "name": "insufficientCapacity",
       "msg": "Vault capacity exceeded"
     },
     {
-      "code": 6014,
+      "code": 6016,
       "name": "capitalLocked",
       "msg": "Capital is locked backing open covers"
     },
     {
-      "code": 6015,
+      "code": 6017,
       "name": "notActive",
       "msg": "Cover is not active"
     },
     {
-      "code": 6016,
+      "code": 6018,
+      "name": "notArmed",
+      "msg": "Cover is not armed yet: it starts at the next Pyth update after purchase"
+    },
+    {
+      "code": 6019,
+      "name": "alreadyArmed",
+      "msg": "Cover is already armed"
+    },
+    {
+      "code": 6020,
+      "name": "priceNotNewer",
+      "msg": "Arming needs a Pyth update newer than the purchase price"
+    },
+    {
+      "code": 6021,
       "name": "tooLate",
       "msg": "Trigger window has closed"
     },
     {
-      "code": 6017,
+      "code": 6022,
       "name": "outsideWindow",
       "msg": "Price update is outside the cover window"
     },
     {
-      "code": 6018,
+      "code": 6023,
       "name": "notTouched",
       "msg": "Barrier was not touched by this price"
     },
     {
-      "code": 6019,
+      "code": 6024,
       "name": "notExpired",
       "msg": "Cover has not expired"
     },
     {
-      "code": 6020,
+      "code": 6025,
       "name": "faucetDisabled",
       "msg": "Faucet is disabled"
     },
     {
-      "code": 6021,
+      "code": 6026,
       "name": "faucetCooldown",
       "msg": "Faucet cooldown: try again later"
     },
     {
-      "code": 6022,
+      "code": 6027,
       "name": "mathOverflow",
       "msg": "Math overflow"
     }
@@ -1246,8 +1362,36 @@ export type Tripwire = {
             "type": "i64"
           },
           {
+            "name": "pricedAt",
+            "type": "i64"
+          },
+          {
+            "name": "armedAt",
+            "type": "i64"
+          },
+          {
             "name": "bump",
             "type": "u8"
+          }
+        ]
+      }
+    },
+    {
+      "name": "coverArmed",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "cover",
+            "type": "pubkey"
+          },
+          {
+            "name": "price",
+            "type": "i64"
+          },
+          {
+            "name": "publishTime",
+            "type": "i64"
           }
         ]
       }
@@ -1353,6 +1497,30 @@ export type Tripwire = {
       }
     },
     {
+      "name": "coverVoided",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "cover",
+            "type": "pubkey"
+          },
+          {
+            "name": "owner",
+            "type": "pubkey"
+          },
+          {
+            "name": "refund",
+            "type": "u64"
+          },
+          {
+            "name": "price",
+            "type": "i64"
+          }
+        ]
+      }
+    },
+    {
       "name": "faucetClaim",
       "type": {
         "kind": "struct",
@@ -1412,6 +1580,10 @@ export type Tripwire = {
             "type": "u64"
           },
           {
+            "name": "priceAccount",
+            "type": "pubkey"
+          },
+          {
             "name": "enabled",
             "type": "bool"
           },
@@ -1427,6 +1599,10 @@ export type Tripwire = {
       "type": {
         "kind": "struct",
         "fields": [
+          {
+            "name": "priceAccount",
+            "type": "pubkey"
+          },
           {
             "name": "symbol",
             "type": {

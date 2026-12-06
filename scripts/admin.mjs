@@ -13,6 +13,7 @@ const { connection, program } = connect(admin);
 const [cmd, ...args] = process.argv.slice(2);
 const USDC = 1_000_000;
 const marketParams = (m, volBps = m.volBps) => ({
+  priceAccount: m.priceAccount,
   symbol: symbolBytes(m.symbol),
   volBps,
   minDuration: new BN(600),
