@@ -144,6 +144,38 @@ function HeroStat({ label, value, format }) {
   );
 }
 
+/** Tiny wire-motif illustrations for the three steps. */
+function StepArt({ n }) {
+  return (
+    <svg viewBox="0 0 240 64" className="mb-4 h-16 w-full" aria-hidden="true">
+      <line x1="0" x2="240" y1="44" y2="44" stroke="#ff5a36" strokeWidth="2" strokeDasharray="6 5" opacity={n === 0 ? 1 : 0.5} />
+      {n === 0 && (
+        <>
+          <path d="M0 22 C40 16 70 30 110 20 S180 12 240 18" fill="none" stroke="#eceef1" strokeOpacity="0.55" strokeWidth="2" />
+          <rect x="196" y="35" width="44" height="18" rx="5" fill="#ff5a36" />
+          <text x="218" y="48" textAnchor="middle" fill="#1a0703" fontSize="10" fontWeight="600" fontFamily="var(--font-mono)">LIQ</text>
+        </>
+      )}
+      {n === 1 && (
+        <>
+          <path d="M0 22 C40 16 70 30 110 20 S180 12 240 18" fill="none" stroke="#eceef1" strokeOpacity="0.35" strokeWidth="2" />
+          <rect x="0" y="4" width="240" height="6" rx="3" fill="rgb(255 255 255 / 0.06)" />
+          <rect x="0" y="4" width="62" height="6" rx="3" fill="#f4b860" />
+          <text x="70" y="10" fill="#f4b860" fontSize="10" fontFamily="var(--font-mono)" dominantBaseline="middle">p(touch)</text>
+        </>
+      )}
+      {n === 2 && (
+        <>
+          <path d="M0 18 C40 14 70 22 100 20 L128 52 L146 26 S200 18 240 22" fill="none" stroke="#eceef1" strokeOpacity="0.7" strokeWidth="2" strokeLinejoin="round" />
+          <circle cx="121" cy="44" r="5" fill="#ff5a36" />
+          <rect x="160" y="2" width="80" height="24" rx="6" fill="rgb(194 242 95 / 0.12)" stroke="rgb(194 242 95 / 0.45)" />
+          <text x="200" y="18" textAnchor="middle" fill="#c2f25f" fontSize="11" fontWeight="600" fontFamily="var(--font-mono)">PAID</text>
+        </>
+      )}
+    </svg>
+  );
+}
+
 function HowItWorks() {
   const steps = [
     {
@@ -166,6 +198,7 @@ function HowItWorks() {
       <ol className="mt-4 grid gap-3 md:grid-cols-3">
         {steps.map((s, i) => (
           <li key={s.t} className="card p-5">
+            <StepArt n={i} />
             <span className="font-mono text-[13px] text-wire">0{i + 1}</span>
             <h3 className="mt-2 text-[16px] font-semibold">{s.t}</h3>
             <p className="mt-1.5 text-[14px] leading-relaxed text-muted">{s.d}</p>
