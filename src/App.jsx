@@ -98,7 +98,7 @@ export default function App() {
                 aria-controls={`panel-${t.id}`}
                 id={`tab-${t.id}`}
                 onClick={() => setTab(t.id)}
-                className={`-mb-px border-b-2 px-3 py-2.5 text-[14px] font-medium transition-colors ${tab === t.id ? "border-wire text-fg" : "border-transparent text-muted hover:text-fg"}`}
+                className={`-mb-px whitespace-nowrap border-b-2 px-2.5 py-2.5 text-[14px] font-medium transition-colors sm:px-3 ${tab === t.id ? "border-wire text-fg" : "border-transparent text-muted hover:text-fg"}`}
               >
                 {t.label}
                 {t.id === "mine" && state.myCovers.length > 0 && <span className="ml-1.5 text-faint">{state.myCovers.length}</span>}
