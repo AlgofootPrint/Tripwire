@@ -5,6 +5,7 @@ import { useTripwire } from "./useTripwire.js";
 import { CoverBuilder } from "./components/CoverBuilder.jsx";
 import { HeroDemo } from "./components/HeroDemo.jsx";
 import { Mark } from "./components/Mark.jsx";
+import { Tick, useTween } from "./components/motion.jsx";
 import { Activity, MyCovers, Vault } from "./components/Panels.jsx";
 import { CLUSTER, MARKETS, PROGRAM_ID, explorer } from "./config.js";
 import { price as fmtPrice, usdc } from "./format.js";
@@ -42,7 +43,7 @@ export default function App() {
         {MARKETS.map((m) => (
           <span key={m.symbol} className="flex gap-1.5">
             <span className="text-faint">{m.symbol}</span>
-            <span className="font-mono tabular">{prices[m.symbol] ? fmtPrice(prices[m.symbol].usd) : "—"}</span>
+            <Tick value={prices[m.symbol]?.usd} className="font-mono tabular">{prices[m.symbol] ? fmtPrice(prices[m.symbol].usd) : "—"}</Tick>
           </span>
         ))}
         <span className="ml-auto text-faint">Prices: Pyth oracle accounts on Solana</span>
@@ -76,9 +77,9 @@ export default function App() {
               </button>
             </div>
             <dl className="rise rise-4 mt-8 grid max-w-lg grid-cols-3 gap-4 border-t border-line pt-5">
-              <HeroStat label="Covers written" value={protocol?.deployed ? String(protocol.config.coverCount) : "—"} />
-              <HeroStat label="Paid to traders" value={protocol?.deployed ? usdc(protocol.config.totalPayouts) : "—"} />
-              <HeroStat label="Vault backing" value={protocol?.deployed ? usdc(protocol.vaultAmount) : "—"} />
+              <HeroStat label="Covers written" value={protocol?.deployed ? protocol.config.coverCount : null} format={(v) => String(Math.round(v))} />
+              <HeroStat label="Paid to traders" value={protocol?.deployed ? protocol.config.totalPayouts : null} format={(v) => usdc(v)} />
+              <HeroStat label="Vault backing" value={protocol?.deployed ? protocol.vaultAmount : null} format={(v) => usdc(v)} />
             </dl>
           </div>
           <div className="rise rise-2">
@@ -133,11 +134,12 @@ export default function App() {
   );
 }
 
-function HeroStat({ label, value }) {
+function HeroStat({ label, value, format }) {
+  const v = useTween(value ?? 0);
   return (
     <div>
       <dt className="text-[12px] text-faint">{label}</dt>
-      <dd className="mt-1 font-mono text-[17px] tabular">{value}</dd>
+      <dd className="mt-1 font-mono text-[17px] tabular">{value == null ? "—" : format(v)}</dd>
     </div>
   );
 }
@@ -159,7 +161,8 @@ function HowItWorks() {
   ];
   return (
     <section className="mt-14" aria-labelledby="how-title">
-      <h2 id="how-title" className="text-xl font-semibold">How it works</h2>
+      <p className="eyebrow">Three steps</p>
+      <h2 id="how-title" className="display mt-2 text-[34px] sm:text-[42px]">How it <em>works</em></h2>
       <ol className="mt-4 grid gap-3 md:grid-cols-3">
         {steps.map((s, i) => (
           <li key={s.t} className="card p-5">

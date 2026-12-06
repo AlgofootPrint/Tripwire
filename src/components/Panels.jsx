@@ -215,7 +215,15 @@ export function Vault({ state }) {
         <dl className="mt-4 grid grid-cols-2 gap-4 sm:grid-cols-3">
           <Big label="Vault" value={usdc(vaultAmount)} />
           <Big label="Backing open covers" value={usdc(config.locked)} />
-          <Big label="Utilisation" value={pct(utilisation)} />
+          <div>
+            <dt className="text-[12px] text-faint">Utilisation</dt>
+            <dd className="mt-0.5 font-mono text-lg tabular">
+              {pct(utilisation)}
+              <span className="meter mt-1.5 block" role="img" aria-label={`Utilisation ${pct(utilisation)} of a ${pct(config.maxUtilizationBps / 10_000, 0)} cap`}>
+                <span style={{ width: `${Math.min(100, (utilisation / (config.maxUtilizationBps / 10_000)) * 100)}%`, background: "var(--color-sky)" }} />
+              </span>
+            </dd>
+          </div>
           <Big label="Premiums earned" value={usdc(config.totalPremiums)} tone="safe" />
           <Big label="Paid to traders" value={usdc(config.totalPayouts)} tone="wire" />
           <Big label="Share price" value={`${sharePrice.toFixed(4)} USDC`} />

@@ -11,6 +11,7 @@ import { USDC, duration as fmtDuration, pct, price as fmtPrice, usd, when } from
 import { PriceChart } from "./PriceChart.jsx";
 import { Mark } from "./Mark.jsx";
 import { coverState } from "./Panels.jsx";
+import { Tick } from "./motion.jsx";
 
 const DURATIONS = [
   { label: "15m", long: "15 minutes", s: 900 },
@@ -194,7 +195,7 @@ export function CoverBuilder({ state, onBought }) {
           </div>
           <div className="text-right">
             <div className="font-mono text-2xl font-semibold tabular" data-testid="live-price">
-              {spot ? fmtPrice(spot) : "—"}
+              <Tick value={spot}>{spot ? fmtPrice(spot) : "—"}</Tick>
             </div>
             <div className="text-[12px] text-faint">
               Pyth on Solana · {live ? `updated ${Math.max(0, Math.round(Date.now() / 1000 - live.publishTime))}s ago` : "connecting"}
@@ -207,7 +208,15 @@ export function CoverBuilder({ state, onBought }) {
               <button key={r} className="chip h-7 text-[12px]" aria-pressed={range === r} onClick={() => setRange(r)}>{r}</button>
             ))}
           </div>
-          <PriceChart candles={series} live={spot} barrier={triggerNum} direction={direction} symbol={symbol} rangeLabel={range === "1h" ? "1h ago" : "24h ago"} />
+          <PriceChart
+            candles={series}
+            live={spot}
+            barrier={triggerNum}
+            direction={direction}
+            symbol={symbol}
+            rangeLabel={range === "1h" ? "1h ago" : "24h ago"}
+            covers={(state.myCovers ?? []).filter((c) => c.status === 0 && protocol?.markets?.find((m) => m.symbol === symbol)?.address.equals(c.market)).map((c) => c.barrier * 10 ** c.expo)}
+          />
         </div>
         <dl className="mt-3 grid grid-cols-2 gap-3 border-t border-line pt-3 text-[13px] sm:grid-cols-4">
           <Stat label="Distance to trigger" value={distance === null ? "—" : pct(distance, 2)} />
@@ -308,6 +317,9 @@ export function CoverBuilder({ state, onBought }) {
               <div className="mt-1 flex items-baseline justify-between gap-2 text-[13px]">
                 <span className="text-muted">Chance of a touch (model)</span>
                 <span className="font-mono tabular">{quote.probability < 0.0001 ? "<0.01%" : pct(quote.probability, quote.probability < 0.01 ? 2 : 1)}</span>
+              </div>
+              <div className="meter mt-2" role="img" aria-label={`Touch chance ${pct(quote.probability, 1)}`}>
+                <span style={{ width: `${Math.max(2, Math.min(100, quote.probability * 100))}%`, background: quote.probability > 0.5 ? "var(--color-wire)" : quote.probability > 0.15 ? "var(--color-amber)" : "var(--color-safe)" }} />
               </div>
               <p className="mt-2.5 border-t border-line pt-2.5 text-[13px] leading-relaxed text-muted">
                 If {symbol} {side === "long" ? "falls to" : "rises to"} <span className="font-mono text-fg">{fmtPrice(triggerNum)}</span> before{" "}

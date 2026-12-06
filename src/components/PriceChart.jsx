@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 import { price as fmtPrice } from "../format.js";
 
 /** 24h price path with the tripwire drawn across it and the payout zone shaded. */
-export function PriceChart({ candles, live, barrier, direction, symbol, rangeLabel = "24h ago" }) {
+export function PriceChart({ candles, live, barrier, direction, symbol, rangeLabel = "24h ago", covers = [] }) {
   const points = useMemo(() => {
     const pts = candles.map((c) => ({ t: c.t, v: c.close }));
     if (live) pts.push({ t: Date.now(), v: live });
@@ -67,6 +67,14 @@ export function PriceChart({ candles, live, barrier, direction, symbol, rangeLab
           </text>
         </g>
       ))}
+      {covers
+        .filter((c) => c > lo && c < hi)
+        .map((c, i) => (
+          <g key={i}>
+            <line x1={pad.l} x2={W - pad.r} y1={y(c)} y2={y(c)} stroke="#f4b860" strokeOpacity="0.55" strokeWidth="1" strokeDasharray="2 4" />
+            <text x={pad.l + 4} y={y(c) - 4} fill="#f4b860" fillOpacity="0.85" fontSize="10" fontFamily="var(--font-mono)">your cover {fmtPrice(c)}</text>
+          </g>
+        ))}
       {zone && zone.h > 0 && <rect x={pad.l} y={zone.y} width={W - pad.l - pad.r} height={zone.h} fill="url(#hatch)" />}
       <path d={path} fill="none" stroke="url(#line-fade)" strokeWidth="2" strokeLinejoin="round" strokeLinecap="round" />
       {hasBarrier && (
