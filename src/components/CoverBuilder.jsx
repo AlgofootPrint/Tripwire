@@ -9,6 +9,7 @@ import { fetchCandles, fetchPacificaPositions } from "../pacifica.js";
 import { realisedVol } from "../pricing.js";
 import { USDC, duration as fmtDuration, pct, price as fmtPrice, usd, when } from "../format.js";
 import { PriceChart } from "./PriceChart.jsx";
+import { Mark } from "./Mark.jsx";
 
 const DURATIONS = [
   { label: "15m", long: "15 minutes", s: 900 },
@@ -172,7 +173,7 @@ export function CoverBuilder({ state, onBought }) {
   const step = !wallet.publicKey ? 1 : needsGas ? 2 : needsUsdc ? 3 : 4;
 
   return (
-    <section className="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1fr)_400px]" aria-labelledby="cover-title">
+    <section className="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1fr)_400px] lg:items-start" aria-labelledby="cover-title">
       <div className="card flex min-w-0 flex-col p-4 sm:p-5">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div role="group" aria-label="Market" className="flex gap-1.5">
@@ -349,7 +350,7 @@ export function CoverBuilder({ state, onBought }) {
         {notice?.kind === "bought" ? (
           <div role="status" className="rounded-xl border border-safe/35 bg-safe-soft p-3.5" data-testid="bought">
             <div className="flex items-center gap-2 text-[14px] font-semibold text-safe">
-              <ShieldCheck size={16} aria-hidden /> Covered.
+              <Mark size={20} /> Covered.
             </div>
             <dl className="mt-2 grid grid-cols-3 gap-2 text-[12px]">
               <div><dt className="text-faint">Trigger</dt><dd className="font-mono text-fg">{fmtPrice(notice.trigger)}</dd></div>
@@ -383,7 +384,7 @@ function Latest({ covers, protocol }) {
   if (!covers?.length) return null;
   const sym = (c) => protocol?.markets?.find((m) => m.address.equals(c.market))?.symbol ?? "?";
   return (
-    <div className="mt-auto pt-4">
+    <div className="mt-5">
       <div className="eyebrow mb-2">Latest on Tripwire</div>
       <ul className="grid gap-1.5">
         {covers.slice(0, 4).map((c) => (

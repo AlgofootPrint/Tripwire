@@ -4,6 +4,7 @@ import { Code2 } from "lucide-react";
 import { useTripwire } from "./useTripwire.js";
 import { CoverBuilder } from "./components/CoverBuilder.jsx";
 import { HeroDemo } from "./components/HeroDemo.jsx";
+import { Mark } from "./components/Mark.jsx";
 import { Activity, MyCovers, Vault } from "./components/Panels.jsx";
 import { CLUSTER, MARKETS, PROGRAM_ID, explorer } from "./config.js";
 import { price as fmtPrice, usdc } from "./format.js";
@@ -23,7 +24,7 @@ export default function App() {
     <div className="mx-auto flex min-h-dvh max-w-[1240px] flex-col px-4 sm:px-6">
       <header className="flex items-center justify-between gap-3 py-4">
         <a href="/" className="flex items-center gap-2.5" aria-label="Tripwire home">
-          <img src="/favicon.svg" alt="" width="28" height="28" />
+          <Mark size={32} />
           <span className="display text-[26px] leading-none">Trip<em>wire</em></span>
           <span className="rounded-md border border-amber/30 bg-amber/10 px-1.5 py-0.5 text-[11px] font-medium text-amber">{CLUSTER}</span>
         </a>
@@ -49,7 +50,7 @@ export default function App() {
 
       {state.payouts.map((c) => (
         <div key={c.address.toBase58()} role="status" className="fixed inset-x-4 bottom-4 z-50 mx-auto flex max-w-md items-center gap-3 rounded-2xl border border-safe/40 bg-panel p-4 shadow-2xl sm:inset-x-auto sm:right-6" data-testid="payout-toast">
-          <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-safe text-safe-ink font-bold">$</span>
+          <Mark size={40} className="shrink-0" />
           <span className="flex-1 text-[14px]">
             <strong className="block text-safe">Tripwire hit: {usdc(c.payout)} paid</strong>
             <span className="text-muted">The price touched your trigger. The payout is already in your wallet.</span>

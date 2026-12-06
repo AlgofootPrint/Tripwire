@@ -18,6 +18,10 @@ export function HeroDemo() {
         </span>
         <span className="hidden font-mono text-faint sm:inline">liq −12% · cover $500 · 1d</span>
       </div>
+      <div className="relative">
+      <span className="pointer-events-none absolute left-3 top-[60%] font-mono text-[11px] tracking-[0.06em] text-wire" aria-hidden="true">
+        LIQUIDATION −12% · $54.20
+      </span>
       <svg viewBox="0 0 432 210" className="block h-auto w-full" aria-hidden="true">
         <defs>
           <linearGradient id="hd-line" x1="0" x2="1">
@@ -36,13 +40,11 @@ export function HeroDemo() {
           <line key={y} x1="0" x2="432" y1={y} y2={y} stroke="rgb(255 255 255 / 0.04)" />
         ))}
         <line className="hd-wire" x1="0" x2="432" y1="150" y2="150" stroke="#ff5a36" strokeWidth="2" strokeDasharray="7 6" filter="url(#hd-glow)" />
-        <text x="8" y="143" fill="#ff5a36" fontSize="10" fontFamily="var(--font-mono)" letterSpacing="0.06em">
-          LIQUIDATION −12% · $54.20
-        </text>
         <path className="hd-price" d={path} fill="none" stroke="url(#hd-line)" strokeWidth="2.25" strokeLinecap="round" strokeLinejoin="round" pathLength="1" />
         <circle className="hd-hit" cx="306" cy="150" r="5" fill="#ff5a36" />
         <circle className="hd-ring" cx="306" cy="150" r="5" fill="none" stroke="#ff5a36" strokeWidth="2" />
       </svg>
+      </div>
       <div className="hd-stamp absolute right-4 top-14 flex items-center gap-2.5 rounded-xl border border-safe/40 bg-canvas/90 px-3.5 py-2.5 backdrop-blur" aria-hidden="true">
         <span className="grid size-8 place-items-center rounded-lg bg-safe font-mono text-[15px] font-bold text-safe-ink">$</span>
         <span>

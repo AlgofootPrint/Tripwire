@@ -3,6 +3,7 @@ import { useWalletModal } from "@solana/wallet-adapter-react-ui";
 import { CheckCircle2, Clock3, Loader2, Zap } from "lucide-react";
 import { MARKETS, TRIGGER_GRACE, explorer } from "../config.js";
 import { deposit, expireCover, friendlyError, triggerCover, withdraw } from "../chain.js";
+import { Mark } from "./Mark.jsx";
 import { USDC, duration, pct, price as fmtPrice, short, usd, usdc, when } from "../format.js";
 
 const useNow = () => {
@@ -53,7 +54,12 @@ export function MyCovers({ state }) {
         <button className="btn-ghost" onClick={() => setVisible(true)}>Connect wallet</button> to see your covers.
       </Empty>
     );
-  if (!myCovers.length) return <Empty>No covers yet. Insure a position above; it shows up here.</Empty>;
+  if (!myCovers.length)
+    return (
+      <Empty>
+        <Mark size={22} /> No covers yet. Insure a position above; it shows up here.
+      </Empty>
+    );
 
   async function act(cover, kind, market) {
     setBusy(cover.address.toBase58());
@@ -84,7 +90,7 @@ export function MyCovers({ state }) {
           {notice.sig && <a className="underline underline-offset-4" href={explorer("tx", notice.sig)} target="_blank" rel="noreferrer">View transaction</a>}
         </p>
       )}
-      <ul className="grid gap-3 md:grid-cols-2">
+      <ul className="grid gap-3 md:grid-cols-[repeat(auto-fit,minmax(340px,1fr))]">
         {myCovers.map((c) => {
           const market = marketOf(protocol, c);
           const live = market ? prices[market.symbol] : null;
@@ -229,8 +235,8 @@ export function Vault({ state }) {
           <input className="field" inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value.replace(/[^0-9.]/g, ""))} />
         </label>
         <div className="grid grid-cols-2 gap-2">
-          <button className="btn-primary h-10" onClick={() => run("deposit")} disabled={busy !== null}>
-            {busy === "deposit" && <Loader2 className="animate-spin" size={16} aria-hidden />} Deposit
+          <button className="btn-primary h-10" onClick={() => run("deposit")} disabled={busy !== null || (wallet.publicKey && !account?.usdc)}>
+            {busy === "deposit" && <Loader2 className="animate-spin" size={16} aria-hidden />} {wallet.publicKey ? "Deposit" : "Connect wallet"}
           </button>
           <button className="btn-ghost h-10" onClick={() => run("withdraw")} disabled={busy !== null || !account?.shares}>
             {busy === "withdraw" && <Loader2 className="animate-spin" size={16} aria-hidden />} Withdraw
@@ -252,8 +258,30 @@ export function Activity({ state }) {
   const { allCovers, protocol, prices } = state;
   const now = useNow();
   if (!allCovers.length) return <Empty>No covers on chain yet. Be the first.</Empty>;
+  const rows = allCovers.slice(0, 25);
   return (
-    <div className="card overflow-x-auto">
+    <>
+    <ul className="grid gap-2 sm:hidden" aria-label="Recent covers">
+      {rows.map((c) => {
+        const market = marketOf(protocol, c);
+        const s = coverState(c, market ? prices[market.symbol] : null, now);
+        return (
+          <li key={c.address.toBase58()} className="card p-3.5 text-[13px]">
+            <div className="flex items-center justify-between gap-2">
+              <a className="font-medium hover:underline" href={explorer("address", c.address.toBase58())} target="_blank" rel="noreferrer">
+                {c.direction === 0 ? "Long" : "Short"} {market?.symbol ?? "?"} · {fmtPrice(c.barrier * 10 ** c.expo)}
+              </a>
+              <StatusChip s={s} />
+            </div>
+            <div className="mt-1.5 flex justify-between font-mono text-[12px] text-muted">
+              <span>{usdc(c.premium)} → {usdc(c.payout)}</span>
+              <span className="text-faint">{short(c.owner)}</span>
+            </div>
+          </li>
+        );
+      })}
+    </ul>
+    <div className="card hidden overflow-x-auto sm:block">
       <table className="w-full min-w-[640px] text-left text-[13px]">
         <thead className="text-[12px] text-faint">
           <tr className="border-b border-line">
@@ -266,7 +294,7 @@ export function Activity({ state }) {
           </tr>
         </thead>
         <tbody>
-          {allCovers.slice(0, 25).map((c) => {
+          {rows.map((c) => {
             const market = marketOf(protocol, c);
             const s = coverState(c, market ? prices[market.symbol] : null, now);
             return (
@@ -287,6 +315,7 @@ export function Activity({ state }) {
         </tbody>
       </table>
     </div>
+    </>
   );
 }
 

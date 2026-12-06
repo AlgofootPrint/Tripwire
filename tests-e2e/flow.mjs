@@ -4,6 +4,8 @@ import { chromium } from "playwright";
 import assert from "node:assert/strict";
 
 const BASE = process.env.BASE_URL || "http://127.0.0.1:5180";
+const SHOTS = process.env.EVIDENCE_DIR;
+const shot = async (locator, name) => SHOTS && locator.screenshot({ path: `${SHOTS}/${name}.png` }).catch(() => {});
 const checks = [];
 const check = (name, ok) => { assert.ok(ok, name); checks.push(name); console.log("✓", name); };
 const browser = await chromium.launch();
@@ -31,10 +33,12 @@ try {
   await page.waitForFunction(() => /Buy cover for/.test(document.querySelector("[data-testid=buy]")?.textContent ?? ""), null, { timeout: 30000 });
   const premiumText = await page.getByTestId("premium").textContent();
   await buy.click();
-  await page.getByText("Covered.", { exact: false }).waitFor({ timeout: 60000 });
+  await page.getByTestId("bought").waitFor({ timeout: 60000 });
+  await shot(page.getByTestId("bought"), "confirmation-card");
   check(`cover bought on chain (premium ${premiumText})`, true);
   await page.getByTestId("my-cover").first().waitFor({ timeout: 30000 });
   const card = await page.getByTestId("my-cover").first().innerText();
+  await shot(page.getByTestId("my-cover").first(), "my-cover-starting");
   check("cover appears in My covers with its payout", card.includes("$50.00") && /Starting|Ready to start|Active|Touched/.test(card));
   await page.getByRole("tab", { name: "Underwrite" }).click();
   await page.locator("input").last().fill("100");
@@ -46,10 +50,15 @@ try {
   check("underwriter withdraws", true);
   await page.getByRole("tab", { name: "Live market" }).click();
   check("live market lists on-chain covers", (await page.locator("tbody tr").count()) > 0);
+  if (SHOTS) {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.waitForTimeout(500);
+    await shot(page.locator("[aria-label='Recent covers']"), "live-market-mobile");
+    await page.setViewportSize({ width: 1440, height: 1000 });
+  }
   check("no page errors", errors.length === 0);
   console.log(JSON.stringify({ passed: checks.length }));
 } catch (e) {
-  await page.screenshot({ path: `${process.env.TEMP || "/tmp"}/tw-e2e-fail.png`, fullPage: true });
   console.log("FAILED:", e.message.split("\n")[0], "errors:", errors);
   process.exitCode = 1;
 } finally {
