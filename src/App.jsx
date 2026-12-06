@@ -147,7 +147,7 @@ function HeroStat({ label, value, format }) {
 /** Tiny wire-motif illustrations for the three steps. */
 function StepArt({ n }) {
   return (
-    <svg viewBox="0 0 240 64" className="mb-4 h-16 w-full" aria-hidden="true">
+    <svg viewBox="0 0 240 64" preserveAspectRatio="xMinYMid meet" className="mb-4 h-16 w-full max-w-[300px]" aria-hidden="true">
       <line x1="0" x2="240" y1="44" y2="44" stroke="#ff5a36" strokeWidth="2" strokeDasharray="6 5" opacity={n === 0 ? 1 : 0.5} />
       {n === 0 && (
         <>
