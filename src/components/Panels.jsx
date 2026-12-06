@@ -1,0 +1,280 @@
+import React, { useEffect, useState } from "react";
+import { useWalletModal } from "@solana/wallet-adapter-react-ui";
+import { CheckCircle2, Clock3, Loader2, Zap } from "lucide-react";
+import { MARKETS, TRIGGER_GRACE, explorer } from "../config.js";
+import { deposit, expireCover, friendlyError, triggerCover, withdraw } from "../chain.js";
+import { USDC, duration, pct, price as fmtPrice, short, usd, usdc, when } from "../format.js";
+
+const useNow = () => {
+  const [now, setNow] = useState(() => Date.now() / 1000);
+  useEffect(() => {
+    const t = setInterval(() => setNow(Date.now() / 1000), 1000);
+    return () => clearInterval(t);
+  }, []);
+  return now;
+};
+
+const marketOf = (protocol, cover) =>
+  protocol?.markets?.find((m) => m.address.equals(cover.market)) ?? null;
+
+/** Status of a cover against the live price: can it be triggered or released right now? */
+export function coverState(cover, livePrice, now) {
+  if (cover.status === 1) return { key: "paid", label: "Paid out" };
+  if (cover.status === 2) return { key: "expired", label: "Expired" };
+  const scale = livePrice ? 10 ** livePrice.expo : 0;
+  const touched =
+    livePrice &&
+    livePrice.publishTime >= cover.start &&
+    livePrice.publishTime <= cover.expiry &&
+    (cover.direction === 0 ? livePrice.price <= cover.barrier : livePrice.price >= cover.barrier);
+  if (touched && now <= cover.expiry + TRIGGER_GRACE) return { key: "touched", label: "Touched: claim now" };
+  if (now > cover.expiry + TRIGGER_GRACE) return { key: "releasable", label: "Ended untouched" };
+  if (now > cover.expiry) return { key: "grace", label: "Ended" };
+  const distance = livePrice ? Math.abs((cover.barrier * scale) / livePrice.usd - 1) : null;
+  return { key: "active", label: "Active", distance };
+}
+
+export function MyCovers({ state }) {
+  const { myCovers, protocol, prices, wallet, connection, refresh } = state;
+  const { setVisible } = useWalletModal();
+  const now = useNow();
+  const [busy, setBusy] = useState(null);
+  const [notice, setNotice] = useState(null);
+
+  if (!wallet.publicKey)
+    return (
+      <Empty>
+        <button className="btn-ghost" onClick={() => setVisible(true)}>Connect wallet</button> to see your covers.
+      </Empty>
+    );
+  if (!myCovers.length) return <Empty>No covers yet. Insure a position above; it shows up here.</Empty>;
+
+  async function act(cover, kind, market) {
+    setBusy(cover.address.toBase58());
+    setNotice(null);
+    try {
+      const sig = kind === "trigger" ? await triggerCover(connection, wallet, cover, market) : await expireCover(connection, wallet, cover);
+      setNotice({ ok: true, text: kind === "trigger" ? `Paid ${usdc(cover.payout)} to your wallet.` : "Collateral released to the vault.", sig });
+      refresh();
+    } catch (e) {
+      setNotice({ ok: false, text: friendlyError(e) });
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  return (
+    <div className="grid gap-3">
+      {notice && (
+        <p role={notice.ok ? "status" : "alert"} className={`text-[13px] ${notice.ok ? "text-safe" : "text-wire"}`}>
+          {notice.text}{" "}
+          {notice.sig && <a className="underline underline-offset-4" href={explorer("tx", notice.sig)} target="_blank" rel="noreferrer">View transaction</a>}
+        </p>
+      )}
+      <ul className="grid gap-3 md:grid-cols-2">
+        {myCovers.map((c) => {
+          const market = marketOf(protocol, c);
+          const live = market ? prices[market.symbol] : null;
+          const s = coverState(c, live, now);
+          const scale = 10 ** c.expo;
+          return (
+            <li key={c.address.toBase58()} className={`card p-4 ${s.key === "touched" ? "border-wire/60" : s.key === "paid" ? "border-safe/40" : ""}`} data-testid="my-cover">
+              <div className="flex items-start justify-between gap-2">
+                <div>
+                  <div className="text-[15px] font-semibold">
+                    {c.direction === 0 ? "Long" : "Short"} {market?.symbol ?? "?"} · trigger {fmtPrice(c.barrier * scale)}
+                  </div>
+                  <div className="mt-0.5 text-[12px] text-faint">
+                    Bought {when(c.start)} at {fmtPrice(c.spotAtOpen * scale)}
+                  </div>
+                </div>
+                <StatusChip s={s} />
+              </div>
+              <dl className="mt-3 grid grid-cols-3 gap-2 text-[13px]">
+                <div><dt className="text-[12px] text-faint">Payout</dt><dd className="font-mono tabular">{usdc(c.payout)}</dd></div>
+                <div><dt className="text-[12px] text-faint">Premium</dt><dd className="font-mono tabular">{usdc(c.premium)}</dd></div>
+                <div>
+                  <dt className="text-[12px] text-faint">{c.status === 0 ? (now < c.expiry ? "Ends in" : "Ended") : "Settled"}</dt>
+                  <dd className="font-mono tabular">{c.status === 0 ? (now < c.expiry ? duration(c.expiry - now) : when(c.expiry)) : when(c.settledTime)}</dd>
+                </div>
+              </dl>
+              {s.key === "active" && s.distance !== null && (
+                <p className="mt-2 text-[12px] text-muted">
+                  {market?.symbol} is {pct(s.distance, 2)} from the trigger.
+                </p>
+              )}
+              {c.status === 1 && (
+                <p className="mt-2 text-[12px] text-safe">
+                  Touched at {fmtPrice(c.settledPrice * scale)} (Pyth, {when(c.settledTime)}).
+                </p>
+              )}
+              {s.key === "touched" && (
+                <button className="btn-primary mt-3 h-10" disabled={busy !== null} onClick={() => act(c, "trigger", market)}>
+                  {busy === c.address.toBase58() ? <Loader2 className="animate-spin" size={16} aria-hidden /> : <Zap size={16} aria-hidden />} Claim {usdc(c.payout)}
+                </button>
+              )}
+              {s.key === "releasable" && (
+                <button className="btn-ghost mt-3" disabled={busy !== null} onClick={() => act(c, "expire")}>
+                  Release collateral
+                </button>
+              )}
+              <a className="mt-2 inline-block text-[12px] text-faint underline-offset-4 hover:underline" href={explorer("address", c.address.toBase58())} target="_blank" rel="noreferrer">
+                Cover account {short(c.address)}
+              </a>
+            </li>
+          );
+        })}
+      </ul>
+    </div>
+  );
+}
+
+function StatusChip({ s }) {
+  const style =
+    s.key === "touched" ? "bg-wire text-white" : s.key === "paid" ? "bg-safe-soft text-safe" : s.key === "active" ? "bg-raised text-fg" : "bg-raised text-muted";
+  return (
+    <span className={`inline-flex shrink-0 items-center gap-1 rounded-md px-2 py-0.5 text-[12px] font-medium ${style}`}>
+      {s.key === "paid" ? <CheckCircle2 size={12} aria-hidden /> : s.key === "active" ? <Clock3 size={12} aria-hidden /> : null}
+      {s.label}
+    </span>
+  );
+}
+
+export function Vault({ state }) {
+  const { protocol, account, wallet, connection, refresh } = state;
+  const { setVisible } = useWalletModal();
+  const [amount, setAmount] = useState("500");
+  const [busy, setBusy] = useState(null);
+  const [notice, setNotice] = useState(null);
+  if (!protocol?.deployed) return <Empty>The vault opens when the program is live.</Empty>;
+  const { config, vaultAmount, shareSupply } = protocol;
+  const sharePrice = shareSupply ? vaultAmount / shareSupply : 1;
+  const utilisation = vaultAmount ? config.locked / vaultAmount : 0;
+  const myValue = account ? account.shares * sharePrice : 0;
+  const free = Math.max(0, vaultAmount - config.locked);
+
+  async function run(kind) {
+    if (!wallet.publicKey) return setVisible(true);
+    setBusy(kind);
+    setNotice(null);
+    try {
+      const base = Math.round(Number(amount) * USDC);
+      const sig =
+        kind === "deposit"
+          ? await deposit(connection, wallet, base)
+          : await withdraw(connection, wallet, Math.min(account?.shares ?? 0, Math.floor(base / sharePrice)));
+      setNotice({ ok: true, text: kind === "deposit" ? "Deposited. Your capital now earns cover premiums." : "Withdrawn to your wallet.", sig });
+      refresh();
+    } catch (e) {
+      setNotice({ ok: false, text: friendlyError(e) });
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  return (
+    <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_360px]">
+      <div className="card p-4 sm:p-5">
+        <h3 className="text-base font-semibold">Underwriter vault</h3>
+        <p className="mt-1 max-w-xl text-[13px] text-muted">
+          Underwriters take the other side of every cover. Premiums flow into the vault; payouts come out of it. Every open payout is
+          fully backed: the program refuses new cover beyond {pct(config.maxUtilizationBps / 10_000, 0)} utilisation.
+        </p>
+        <dl className="mt-4 grid grid-cols-2 gap-4 sm:grid-cols-3">
+          <Big label="Vault" value={usdc(vaultAmount)} />
+          <Big label="Backing open covers" value={usdc(config.locked)} />
+          <Big label="Utilisation" value={pct(utilisation)} />
+          <Big label="Premiums earned" value={usdc(config.totalPremiums)} tone="safe" />
+          <Big label="Paid to traders" value={usdc(config.totalPayouts)} tone="wire" />
+          <Big label="Share price" value={`${sharePrice.toFixed(4)} USDC`} />
+        </dl>
+      </div>
+      <div className="card grid content-start gap-3 p-4 sm:p-5">
+        <div className="flex justify-between text-[13px]">
+          <span className="text-muted">Your position</span>
+          <span className="font-mono tabular">{usdc(myValue)}</span>
+        </div>
+        <div className="flex justify-between text-[13px]">
+          <span className="text-muted">Wallet USDC</span>
+          <span className="font-mono tabular">{usdc(account?.usdc ?? 0)}</span>
+        </div>
+        <label className="grid gap-1.5">
+          <span className="label">Amount (USDC)</span>
+          <input className="field" inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value.replace(/[^0-9.]/g, ""))} />
+        </label>
+        <div className="grid grid-cols-2 gap-2">
+          <button className="btn-primary h-10" onClick={() => run("deposit")} disabled={busy !== null}>
+            {busy === "deposit" && <Loader2 className="animate-spin" size={16} aria-hidden />} Deposit
+          </button>
+          <button className="btn-ghost h-10" onClick={() => run("withdraw")} disabled={busy !== null || !account?.shares}>
+            {busy === "withdraw" && <Loader2 className="animate-spin" size={16} aria-hidden />} Withdraw
+          </button>
+        </div>
+        <p className="text-[12px] text-faint">Withdrawable now: {usdc(free)} (the rest backs open covers until they settle).</p>
+        {notice && (
+          <p role={notice.ok ? "status" : "alert"} className={`text-[13px] ${notice.ok ? "text-safe" : "text-wire"}`}>
+            {notice.text}{" "}
+            {notice.sig && <a className="underline underline-offset-4" href={explorer("tx", notice.sig)} target="_blank" rel="noreferrer">View transaction</a>}
+          </p>
+        )}
+      </div>
+    </div>
+  );
+}
+
+export function Activity({ state }) {
+  const { allCovers, protocol, prices } = state;
+  const now = useNow();
+  if (!allCovers.length) return <Empty>No covers on chain yet. Be the first.</Empty>;
+  return (
+    <div className="card overflow-x-auto">
+      <table className="w-full min-w-[640px] text-left text-[13px]">
+        <thead className="text-[12px] text-faint">
+          <tr className="border-b border-line">
+            <th className="px-4 py-2.5 font-medium">Cover</th>
+            <th className="px-4 py-2.5 font-medium">Trigger</th>
+            <th className="px-4 py-2.5 font-medium">Payout</th>
+            <th className="px-4 py-2.5 font-medium">Premium</th>
+            <th className="px-4 py-2.5 font-medium">Status</th>
+            <th className="px-4 py-2.5 font-medium">Trader</th>
+          </tr>
+        </thead>
+        <tbody>
+          {allCovers.slice(0, 25).map((c) => {
+            const market = marketOf(protocol, c);
+            const s = coverState(c, market ? prices[market.symbol] : null, now);
+            return (
+              <tr key={c.address.toBase58()} className="border-b border-line last:border-0">
+                <td className="px-4 py-2.5">
+                  <a className="hover:underline" href={explorer("address", c.address.toBase58())} target="_blank" rel="noreferrer">
+                    {c.direction === 0 ? "Long" : "Short"} {market?.symbol ?? "?"}
+                  </a>
+                </td>
+                <td className="px-4 py-2.5 font-mono tabular">{fmtPrice(c.barrier * 10 ** c.expo)}</td>
+                <td className="px-4 py-2.5 font-mono tabular">{usdc(c.payout)}</td>
+                <td className="px-4 py-2.5 font-mono tabular">{usdc(c.premium)}</td>
+                <td className="px-4 py-2.5"><StatusChip s={s} /></td>
+                <td className="px-4 py-2.5 font-mono text-faint">{short(c.owner)}</td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+function Big({ label, value, tone }) {
+  return (
+    <div>
+      <dt className="text-[12px] text-faint">{label}</dt>
+      <dd className={`mt-0.5 font-mono text-lg tabular ${tone === "safe" ? "text-safe" : tone === "wire" ? "text-wire" : ""}`}>{value}</dd>
+    </div>
+  );
+}
+
+function Empty({ children }) {
+  return <div className="card flex flex-wrap items-center gap-2 p-6 text-[14px] text-muted">{children}</div>;
+}
+
+export { MARKETS };

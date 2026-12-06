@@ -1,0 +1,375 @@
+import React, { useEffect, useMemo, useState } from "react";
+import { useWalletModal } from "@solana/wallet-adapter-react-ui";
+import { ArrowDownRight, ArrowUpRight, Download, Loader2, ShieldCheck, Zap } from "lucide-react";
+import { MARKETS, explorer } from "../config.js";
+import { quotePremium } from "../pricing.js";
+import { buyCover, claimFaucet, friendlyError } from "../chain.js";
+import { fetchCandles, fetchPacificaPositions } from "../pacifica.js";
+import { realisedVol } from "../pricing.js";
+import { USDC, duration as fmtDuration, pct, price as fmtPrice, usd, when } from "../format.js";
+import { PriceChart } from "./PriceChart.jsx";
+
+const DURATIONS = [
+  { label: "1 hour", s: 3600 },
+  { label: "4 hours", s: 4 * 3600 },
+  { label: "1 day", s: 86400 },
+  { label: "3 days", s: 3 * 86400 },
+  { label: "7 days", s: 7 * 86400 },
+];
+const DEFAULT_CONFIG = { spreadBps: 1000, minPremiumBps: 25, maxUtilizationBps: 8000 };
+
+export function CoverBuilder({ state, onBought }) {
+  const { protocol, prices, account, wallet, connection, refresh } = state;
+  const { setVisible } = useWalletModal();
+  const [symbol, setSymbol] = useState("SOL");
+  const [side, setSide] = useState("long");
+  const [trigger, setTrigger] = useState("");
+  const [payout, setPayout] = useState("500");
+  const [dur, setDur] = useState(86400);
+  const [candles, setCandles] = useState([]);
+  const [busy, setBusy] = useState(null);
+  const [notice, setNotice] = useState(null);
+  const [importOpen, setImportOpen] = useState(false);
+
+  const market = protocol?.markets?.find((m) => m.symbol === symbol) ?? MARKETS.find((m) => m.symbol === symbol);
+  const live = prices[symbol];
+  const spot = live?.usd;
+  const direction = side === "long" ? 0 : 1;
+  const config = protocol?.config ?? DEFAULT_CONFIG;
+  const volBps = market?.volBps ?? 8000;
+
+  useEffect(() => {
+    let cancelled = false;
+    setCandles([]);
+    fetchCandles(symbol).then((c) => !cancelled && setCandles(c), () => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [symbol]);
+
+  // Suggest a trigger 8% away when the market or side changes.
+  useEffect(() => {
+    if (!spot) return;
+    setTrigger((t) => (t === "" ? suggest(spot, side, 0.08) : t));
+  }, [spot, side]);
+
+  const triggerNum = Number(trigger);
+  const payoutNum = Number(payout);
+  const quote = useMemo(() => {
+    if (!live || !(triggerNum > 0) || !(payoutNum >= 1)) return null;
+    const scale = 10 ** -live.expo;
+    return quotePremium({
+      direction,
+      price: live.price,
+      conf: live.conf,
+      barrier: Math.round(triggerNum * scale),
+      duration: dur,
+      volBps,
+      spreadBps: config.spreadBps,
+      minPremiumBps: config.minPremiumBps,
+      payout: Math.round(payoutNum * USDC),
+    });
+  }, [live, triggerNum, payoutNum, direction, dur, volBps, config.spreadBps, config.minPremiumBps]);
+
+  const realised = useMemo(() => realisedVol(candles.map((c) => c.close), 900), [candles]);
+  const distance = spot && triggerNum > 0 ? Math.abs(triggerNum / spot - 1) : null;
+  const capacity = protocol?.deployed ? Math.max(0, (protocol.vaultAmount * config.maxUtilizationBps) / 10_000 - protocol.config.locked) : null;
+  const maxPayout = market?.maxPayout ?? 10_000 * USDC;
+  const payoutBase = Math.round(payoutNum * USDC);
+  const overCapacity = capacity !== null && payoutBase > capacity;
+  const stale = live && Date.now() / 1000 - live.publishTime > 110;
+
+  let blocker = null;
+  if (!protocol) blocker = "Loading…";
+  else if (!protocol.deployed) blocker = "Program is not deployed yet";
+  else if (!quote) blocker = "Enter a trigger price and payout";
+  else if (quote.error) blocker = quote.error;
+  else if (payoutBase > maxPayout) blocker = `Max payout is ${usd(maxPayout / USDC)}`;
+  else if (overCapacity) blocker = `Vault capacity left: ${usd(capacity / USDC)}`;
+  else if (stale) blocker = "Waiting for a fresh Pyth price…";
+
+  async function getUsdc() {
+    setBusy("faucet");
+    setNotice(null);
+    try {
+      const sig = await claimFaucet(connection, wallet);
+      setNotice({ ok: true, text: "1,000 test USDC added to your wallet.", sig });
+      refresh();
+    } catch (e) {
+      setNotice({ ok: false, text: friendlyError(e) });
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  async function buy() {
+    if (!wallet.publicKey) return setVisible(true);
+    setBusy("buy");
+    setNotice(null);
+    try {
+      const scale = 10 ** -live.expo;
+      const { signature } = await buyCover(connection, wallet, {
+        market,
+        direction,
+        barrier: Math.round(triggerNum * scale),
+        expiry: Math.floor(Date.now() / 1000) + dur,
+        payout: payoutBase,
+        maxPremium: Math.ceil(quote.premium * 1.05) + 10_000,
+      });
+      setNotice({ ok: true, text: `Covered. If ${symbol} touches ${fmtPrice(triggerNum)} in the next ${fmtDuration(dur)}, ${usd(payoutNum)} is paid to your wallet automatically.`, sig: signature });
+      refresh();
+      onBought?.();
+    } catch (e) {
+      setNotice({ ok: false, text: friendlyError(e) });
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  const needsUsdc = wallet.publicKey && account && quote?.premium && account.usdc < quote.premium;
+
+  return (
+    <section className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_400px]" aria-labelledby="cover-title">
+      <div className="card p-4 sm:p-5">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div role="group" aria-label="Market" className="flex gap-1.5">
+            {MARKETS.map((m) => (
+              <button
+                key={m.symbol}
+                className="chip"
+                aria-pressed={m.symbol === symbol}
+                onClick={() => {
+                  setSymbol(m.symbol);
+                  setTrigger("");
+                }}
+              >
+                {m.symbol}
+              </button>
+            ))}
+          </div>
+          <div className="text-right">
+            <div className="font-mono text-2xl font-semibold tabular" data-testid="live-price">
+              {spot ? fmtPrice(spot) : "—"}
+            </div>
+            <div className="text-[12px] text-faint">
+              Pyth on Solana · {live ? `updated ${Math.max(0, Math.round(Date.now() / 1000 - live.publishTime))}s ago` : "connecting"}
+            </div>
+          </div>
+        </div>
+        <div className="mt-3">
+          <PriceChart candles={candles} live={spot} barrier={triggerNum} direction={direction} symbol={symbol} />
+        </div>
+        <dl className="mt-3 grid grid-cols-2 gap-3 border-t border-line pt-3 text-[13px] sm:grid-cols-4">
+          <Stat label="Distance to trigger" value={distance === null ? "—" : pct(distance, 2)} />
+          <Stat label="Pricing volatility" value={pct(volBps / 10_000, 0)} hint="Annualised, set per market" />
+          <Stat label="Realised (24h)" value={realised ? pct(realised, 0) : "—"} hint="From Pacifica 15m candles" />
+          <Stat label="Oracle confidence" value={live ? `± ${fmtPrice(live.confUsd)}` : "—"} />
+        </dl>
+        {quote && !quote.error && (
+          <div className="mt-4 grid gap-3 sm:grid-cols-2" data-testid="scenario">
+            <div className="rounded-xl border border-line bg-sunken p-4">
+              <div className="label">If {symbol} touches {fmtPrice(triggerNum)}: without cover</div>
+              <p className="mt-2 text-[14px] leading-relaxed text-muted">
+                Your {side} is liquidated. The margin behind it is gone, and you find out after the fact.
+              </p>
+            </div>
+            <div className="rounded-xl border border-wire/30 bg-wire-soft p-4">
+              <div className="label text-wire">With Tripwire</div>
+              <p className="mt-2 font-mono text-2xl font-semibold tabular">+{usd(payoutNum - quote.premium / USDC)}</p>
+              <p className="mt-1 text-[13px] text-muted">
+                {usd(payoutNum)} lands in your wallet, net of the {usd(quote.premium / USDC)} premium:{" "}
+                <span className="text-fg">{(payoutNum / (quote.premium / USDC)).toFixed(1)}×</span> what you paid.
+              </p>
+            </div>
+          </div>
+        )}
+      </div>
+
+      <div className="card flex flex-col gap-4 p-4 sm:p-5">
+        <div className="flex items-center justify-between gap-2">
+          <h2 id="cover-title" className="text-lg font-semibold">Insure a position</h2>
+          <button className="btn-ghost" onClick={() => setImportOpen((v) => !v)} aria-expanded={importOpen}>
+            <Download size={14} aria-hidden /> Import from Pacifica
+          </button>
+        </div>
+        {importOpen && (
+          <ImportPositions
+            onPick={(p) => {
+              setSymbol(p.symbol);
+              setSide(p.side);
+              setTrigger(String(roundPrice(p.liquidation)));
+              setPayout(String(Math.max(1, Math.round(p.margin))));
+              setImportOpen(false);
+            }}
+          />
+        )}
+
+        <div role="group" aria-label="Your position" className="grid grid-cols-2 gap-2">
+          <SideButton active={side === "long"} onClick={() => { setSide("long"); setTrigger(spot ? suggest(spot, "long", 0.08) : ""); }} icon={<ArrowDownRight size={16} aria-hidden />} title="I'm long" sub="Pays if price falls to" />
+          <SideButton active={side === "short"} onClick={() => { setSide("short"); setTrigger(spot ? suggest(spot, "short", 0.08) : ""); }} icon={<ArrowUpRight size={16} aria-hidden />} title="I'm short" sub="Pays if price rises to" />
+        </div>
+
+        <label className="grid gap-1.5">
+          <span className="label">Trigger price (your liquidation)</span>
+          <input className="field" inputMode="decimal" value={trigger} onChange={(e) => setTrigger(e.target.value.replace(/[^0-9.]/g, ""))} aria-describedby="trigger-help" />
+          <span id="trigger-help" className="flex flex-wrap gap-1.5">
+            {[0.03, 0.05, 0.1, 0.15].map((d) => (
+              <button key={d} className="chip h-7 text-[12px]" onClick={() => spot && setTrigger(suggest(spot, side, d))}>
+                {side === "long" ? "−" : "+"}
+                {d * 100}%
+              </button>
+            ))}
+          </span>
+        </label>
+
+        <label className="grid gap-1.5">
+          <span className="label">Payout if touched (USDC)</span>
+          <input className="field" inputMode="decimal" value={payout} onChange={(e) => setPayout(e.target.value.replace(/[^0-9.]/g, ""))} />
+        </label>
+
+        <div className="grid gap-1.5">
+          <span className="label" id="dur-label">Cover for</span>
+          <div role="group" aria-labelledby="dur-label" className="flex flex-wrap gap-1.5">
+            {DURATIONS.map((d) => (
+              <button key={d.s} className="chip" aria-pressed={dur === d.s} onClick={() => setDur(d.s)}>
+                {d.label}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <div className="rounded-xl border border-line bg-sunken p-3.5" aria-live="polite">
+          {quote && !quote.error ? (
+            <>
+              <div className="flex items-baseline justify-between gap-2">
+                <span className="text-[13px] text-muted">You pay</span>
+                <span className="font-mono text-2xl font-semibold tabular" data-testid="premium">
+                  {usd(quote.premium / USDC)}
+                </span>
+              </div>
+              <div className="mt-1 flex items-baseline justify-between gap-2 text-[13px]">
+                <span className="text-muted">to receive</span>
+                <span className="font-mono tabular">{usd(payoutNum)}</span>
+              </div>
+              <div className="mt-1 flex items-baseline justify-between gap-2 text-[13px]">
+                <span className="text-muted">Chance of a touch (model)</span>
+                <span className="font-mono tabular">{pct(quote.probability, quote.probability < 0.01 ? 2 : 1)}</span>
+              </div>
+              <p className="mt-2.5 border-t border-line pt-2.5 text-[13px] leading-relaxed text-muted">
+                If {symbol} {side === "long" ? "falls to" : "rises to"} <span className="font-mono text-fg">{fmtPrice(triggerNum)}</span> before{" "}
+                <span className="text-fg">{when(Math.floor(Date.now() / 1000) + dur)}</span>, the cover pays{" "}
+                <span className="text-fg">{usd(payoutNum)}</span> to your wallet. Anyone can trigger it with the Pyth price on Solana.
+              </p>
+            </>
+          ) : (
+            <p className="text-[13px] text-muted">{quote?.error ?? "Set a trigger and payout to see your premium."}</p>
+          )}
+        </div>
+
+        {!wallet.publicKey ? (
+          <button className="btn-primary" onClick={() => setVisible(true)}>
+            Connect wallet to buy cover
+          </button>
+        ) : needsUsdc ? (
+          <button className="btn-primary" onClick={getUsdc} disabled={busy !== null || !protocol?.deployed}>
+            {busy === "faucet" ? <Loader2 className="animate-spin" size={18} aria-hidden /> : <Zap size={18} aria-hidden />} Get 1,000 test USDC
+          </button>
+        ) : (
+          <button className="btn-primary" onClick={buy} disabled={busy !== null || !!blocker} data-testid="buy">
+            {busy === "buy" ? <Loader2 className="animate-spin" size={18} aria-hidden /> : <ShieldCheck size={18} aria-hidden />}
+            {blocker && blocker !== "Loading…" ? blocker : quote?.premium ? `Buy cover for ${usd(quote.premium / USDC)}` : "Buy cover"}
+          </button>
+        )}
+        {notice && (
+          <p role={notice.ok ? "status" : "alert"} className={`text-[13px] ${notice.ok ? "text-safe" : "text-wire"}`}>
+            {notice.text}{" "}
+            {notice.sig && (
+              <a className="underline underline-offset-4" href={explorer("tx", notice.sig)} target="_blank" rel="noreferrer">
+                View transaction
+              </a>
+            )}
+          </p>
+        )}
+      </div>
+    </section>
+  );
+}
+
+function suggest(spot, side, d) {
+  return String(roundPrice(side === "long" ? spot * (1 - d) : spot * (1 + d)));
+}
+function roundPrice(p) {
+  const digits = p >= 1000 ? 0 : p >= 10 ? 2 : 4;
+  return Number(p.toFixed(digits));
+}
+
+function Stat({ label, value, hint }) {
+  return (
+    <div title={hint}>
+      <dt className="text-[12px] text-faint">{label}</dt>
+      <dd className="mt-0.5 font-mono tabular">{value}</dd>
+    </div>
+  );
+}
+
+function SideButton({ active, onClick, icon, title, sub }) {
+  return (
+    <button
+      onClick={onClick}
+      aria-pressed={active}
+      className={`rounded-xl border p-3 text-left transition-colors ${active ? "border-wire/50 bg-wire-soft" : "border-line hover:border-line-strong"}`}
+    >
+      <span className="flex items-center gap-1.5 text-[15px] font-semibold">
+        {icon}
+        {title}
+      </span>
+      <span className="mt-0.5 block text-[12px] text-muted">{sub}</span>
+    </button>
+  );
+}
+
+function ImportPositions({ onPick }) {
+  const [address, setAddress] = useState("");
+  const [state, setState] = useState({ status: "idle" });
+  async function load(e) {
+    e.preventDefault();
+    setState({ status: "loading" });
+    try {
+      const positions = await fetchPacificaPositions(address, MARKETS.map((m) => m.symbol));
+      setState({ status: "ready", positions });
+    } catch (err) {
+      setState({ status: "error", message: err.message });
+    }
+  }
+  return (
+    <div className="rounded-xl border border-line bg-sunken p-3">
+      <form onSubmit={load} className="flex gap-2">
+        <label className="sr-only" htmlFor="pacifica-address">Pacifica account address</label>
+        <input id="pacifica-address" className="field h-9 text-[13px]" placeholder="Pacifica account address" value={address} onChange={(e) => setAddress(e.target.value.trim())} />
+        <button className="btn-ghost shrink-0" disabled={state.status === "loading"}>
+          {state.status === "loading" ? "Loading…" : "Load"}
+        </button>
+      </form>
+      <p className="mt-2 text-[12px] text-faint">Read-only: reads public positions, nothing is signed.</p>
+      {state.status === "error" && <p className="mt-2 text-[13px] text-wire" role="alert">{state.message}</p>}
+      {state.status === "ready" && (
+        <ul className="mt-2 grid gap-1.5">
+          {state.positions.length === 0 && <li className="text-[13px] text-muted">No open positions on this account.</li>}
+          {state.positions.map((p, i) => (
+            <li key={i} className="flex items-center justify-between gap-2 rounded-lg border border-line px-2.5 py-2 text-[13px]">
+              <span>
+                <span className="font-medium">{p.side === "long" ? "Long" : "Short"} {p.symbol}</span>{" "}
+                <span className="text-muted">· liq {p.liquidation ? fmtPrice(p.liquidation) : "n/a"} · margin {usd(p.margin)}</span>
+              </span>
+              {p.supported ? (
+                <button className="btn-ghost h-7" onClick={() => onPick(p)}>Insure</button>
+              ) : (
+                <span className="text-[12px] text-faint">{p.liquidation ? "Not listed" : "No liq price"}</span>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
