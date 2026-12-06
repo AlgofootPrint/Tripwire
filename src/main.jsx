@@ -8,11 +8,12 @@ import "@solana/wallet-adapter-react-ui/styles.css";
 import "./index.css";
 import { RPC_URL } from "./config.js";
 import App from "./App.jsx";
+import { DemoWalletAdapter } from "./demoWallet.js";
 
 function Root() {
   // Wallet Standard wallets (Phantom, Backpack, Solflare extension) are
   // detected automatically; the Solflare adapter adds its web and mobile flow.
-  const wallets = useMemo(() => [new SolflareWalletAdapter({ network: "devnet" })], []);
+  const wallets = useMemo(() => [new SolflareWalletAdapter({ network: "devnet" }), new DemoWalletAdapter()], []);
   return (
     <ConnectionProvider endpoint={RPC_URL} config={{ commitment: "confirmed" }}>
       <WalletProvider wallets={wallets} autoConnect>

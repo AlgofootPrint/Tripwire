@@ -46,6 +46,16 @@ export default function App() {
         <span className="ml-auto text-faint">Prices: Pyth oracle accounts on Solana</span>
       </div>
 
+      {state.payouts.map((c) => (
+        <div key={c.address.toBase58()} role="status" className="fixed inset-x-4 bottom-4 z-50 mx-auto flex max-w-md items-center gap-3 rounded-2xl border border-safe/40 bg-panel p-4 shadow-2xl sm:inset-x-auto sm:right-6" data-testid="payout-toast">
+          <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-safe text-safe-ink font-bold">$</span>
+          <span className="flex-1 text-[14px]">
+            <strong className="block text-safe">Tripwire hit: {usdc(c.payout)} paid</strong>
+            <span className="text-muted">The price touched your trigger. The payout is already in your wallet.</span>
+          </span>
+          <button className="btn-ghost h-8" onClick={() => state.dismissPayout(c.address)}>Close</button>
+        </div>
+      ))}
       <main className="flex-1">
         <section className="py-8 sm:py-12">
           <h1 className="max-w-3xl text-[34px] font-semibold leading-[1.08] sm:text-[52px]">

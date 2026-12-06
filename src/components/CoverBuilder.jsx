@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { useWalletModal } from "@solana/wallet-adapter-react-ui";
+import { DemoWalletName } from "../demoWallet.js";
 import { ArrowDownRight, ArrowUpRight, Download, Loader2, ShieldCheck, Zap } from "lucide-react";
 import { MARKETS, explorer } from "../config.js";
 import { quotePremium } from "../pricing.js";
@@ -10,6 +11,7 @@ import { USDC, duration as fmtDuration, pct, price as fmtPrice, usd, when } from
 import { PriceChart } from "./PriceChart.jsx";
 
 const DURATIONS = [
+  { label: "15 min", s: 900 },
   { label: "1 hour", s: 3600 },
   { label: "4 hours", s: 4 * 3600 },
   { label: "1 day", s: 86400 },
@@ -27,12 +29,19 @@ export function CoverBuilder({ state, onBought }) {
   const [payout, setPayout] = useState("500");
   const [dur, setDur] = useState(86400);
   const [candles, setCandles] = useState([]);
+  const [dayCandles, setDayCandles] = useState([]);
+  const [range, setRange] = useState("24h");
+  const [ticks, setTicks] = useState([]);
   const [busy, setBusy] = useState(null);
   const [notice, setNotice] = useState(null);
   const [importOpen, setImportOpen] = useState(false);
 
   const market = protocol?.markets?.find((m) => m.symbol === symbol) ?? MARKETS.find((m) => m.symbol === symbol);
   const live = prices[symbol];
+  useEffect(() => {
+    if (!live) return;
+    setTicks((t) => (t.at(-1)?.publishTime === live.publishTime ? t : [...t.slice(-300), { t: live.publishTime * 1000, close: live.usd, publishTime: live.publishTime }]));
+  }, [live]);
   const spot = live?.usd;
   const direction = side === "long" ? 0 : 1;
   const config = protocol?.config ?? DEFAULT_CONFIG;
@@ -41,7 +50,19 @@ export function CoverBuilder({ state, onBought }) {
   useEffect(() => {
     let cancelled = false;
     setCandles([]);
-    fetchCandles(symbol).then((c) => !cancelled && setCandles(c), () => {});
+    setTicks([]);
+    const load = () =>
+      fetchCandles(symbol, range === "1h" ? 1 : 24, range === "1h" ? "1m" : "15m").then((c) => !cancelled && setCandles(c), () => {});
+    load();
+    const timer = setInterval(load, 60_000);
+    return () => {
+      cancelled = true;
+      clearInterval(timer);
+    };
+  }, [symbol, range]);
+  useEffect(() => {
+    let cancelled = false;
+    fetchCandles(symbol, 24, "15m").then((c) => !cancelled && setDayCandles(c), () => {});
     return () => {
       cancelled = true;
     };
@@ -71,7 +92,11 @@ export function CoverBuilder({ state, onBought }) {
     });
   }, [live, triggerNum, payoutNum, direction, dur, volBps, config.spreadBps, config.minPremiumBps]);
 
-  const realised = useMemo(() => realisedVol(candles.map((c) => c.close), 900), [candles]);
+  const realised = useMemo(() => realisedVol(dayCandles.map((c) => c.close), 900), [dayCandles]);
+  const series = useMemo(() => {
+    const lastCandle = candles.at(-1)?.t ?? 0;
+    return [...candles, ...ticks.filter((k) => k.t > lastCandle)];
+  }, [candles, ticks]);
   const distance = spot && triggerNum > 0 ? Math.abs(triggerNum / spot - 1) : null;
   const capacity = protocol?.deployed ? Math.max(0, (protocol.vaultAmount * config.maxUtilizationBps) / 10_000 - protocol.config.locked) : null;
   const maxPayout = market?.maxPayout ?? 10_000 * USDC;
@@ -87,6 +112,22 @@ export function CoverBuilder({ state, onBought }) {
   else if (payoutBase > maxPayout) blocker = `Max payout is ${usd(maxPayout / USDC)}`;
   else if (overCapacity) blocker = `Vault capacity left: ${usd(capacity / USDC)}`;
   else if (stale) blocker = "Waiting for a fresh Pyth price…";
+
+  async function getGas() {
+    setBusy("gas");
+    setNotice(null);
+    try {
+      const r = await fetch("/api/airdrop", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ address: wallet.publicKey.toBase58() }) });
+      const body = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(body.error || "Top-up failed.");
+      setNotice({ ok: true, text: "Devnet SOL for fees added. Next: get test USDC.", sig: body.signature });
+      refresh();
+    } catch (e) {
+      setNotice({ ok: false, text: `${e.message} You can also get devnet SOL at faucet.solana.com.` });
+    } finally {
+      setBusy(null);
+    }
+  }
 
   async function getUsdc() {
     setBusy("faucet");
@@ -126,7 +167,9 @@ export function CoverBuilder({ state, onBought }) {
     }
   }
 
+  const needsGas = wallet.publicKey && account && account.sol < 5_000_000;
   const needsUsdc = wallet.publicKey && account && quote?.premium && account.usdc < quote.premium;
+  const step = !wallet.publicKey ? 1 : needsGas ? 2 : needsUsdc ? 3 : 4;
 
   return (
     <section className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_400px]" aria-labelledby="cover-title">
@@ -157,7 +200,12 @@ export function CoverBuilder({ state, onBought }) {
           </div>
         </div>
         <div className="mt-3">
-          <PriceChart candles={candles} live={spot} barrier={triggerNum} direction={direction} symbol={symbol} />
+          <div className="mb-1 flex justify-end gap-1" role="group" aria-label="Chart range">
+            {["1h", "24h"].map((r) => (
+              <button key={r} className="chip h-7 text-[12px]" aria-pressed={range === r} onClick={() => setRange(r)}>{r}</button>
+            ))}
+          </div>
+          <PriceChart candles={series} live={spot} barrier={triggerNum} direction={direction} symbol={symbol} rangeLabel={range === "1h" ? "1h ago" : "24h ago"} />
         </div>
         <dl className="mt-3 grid grid-cols-2 gap-3 border-t border-line pt-3 text-[13px] sm:grid-cols-4">
           <Stat label="Distance to trigger" value={distance === null ? "—" : pct(distance, 2)} />
@@ -192,6 +240,9 @@ export function CoverBuilder({ state, onBought }) {
             <Download size={14} aria-hidden /> Import from Pacifica
           </button>
         </div>
+        <p className="-mt-2 text-[12px] leading-relaxed text-faint">
+          Works with a position on any venue (Phoenix, Pacifica, Drift, Jupiter): enter its liquidation price, or import a Pacifica position.
+        </p>
         {importOpen && (
           <ImportPositions
             onPick={(p) => {
@@ -266,9 +317,19 @@ export function CoverBuilder({ state, onBought }) {
           )}
         </div>
 
+        {protocol?.deployed && step < 4 && <Steps step={step} />}
         {!wallet.publicKey ? (
-          <button className="btn-primary" onClick={() => setVisible(true)}>
-            Connect wallet to buy cover
+          <div className="grid gap-2">
+            <button className="btn-primary" onClick={() => setVisible(true)}>
+              Connect wallet
+            </button>
+            <button className="btn-ghost h-11" onClick={() => wallet.select(DemoWalletName)} data-testid="demo-wallet">
+              <Zap size={15} aria-hidden /> No wallet? Try it instantly with a demo wallet
+            </button>
+          </div>
+        ) : needsGas ? (
+          <button className="btn-primary" onClick={getGas} disabled={busy !== null || !protocol?.deployed} data-testid="get-gas">
+            {busy === "gas" ? <Loader2 className="animate-spin" size={18} aria-hidden /> : <Zap size={18} aria-hidden />} Get free devnet SOL for fees
           </button>
         ) : needsUsdc ? (
           <button className="btn-primary" onClick={getUsdc} disabled={busy !== null || !protocol?.deployed}>
@@ -292,6 +353,24 @@ export function CoverBuilder({ state, onBought }) {
         )}
       </div>
     </section>
+  );
+}
+
+function Steps({ step }) {
+  const items = ["Wallet", "Fees", "Test USDC", "Buy"];
+  return (
+    <ol className="grid grid-cols-4 gap-1.5" aria-label="Getting started">
+      {items.map((label, i) => {
+        const n = i + 1;
+        const state = n < step ? "done" : n === step ? "now" : "next";
+        return (
+          <li key={label} aria-current={state === "now" ? "step" : undefined} className="grid gap-1">
+            <span className={`h-1 rounded-full ${state === "done" ? "bg-safe" : state === "now" ? "bg-wire" : "bg-line-strong"}`} />
+            <span className={`text-[11px] ${state === "next" ? "text-faint" : "text-muted"}`}>{label}</span>
+          </li>
+        );
+      })}
+    </ol>
   );
 }
 

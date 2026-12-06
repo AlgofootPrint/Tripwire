@@ -2,7 +2,7 @@ import React, { useMemo } from "react";
 import { price as fmtPrice } from "../format.js";
 
 /** 24h price path with the tripwire drawn across it and the payout zone shaded. */
-export function PriceChart({ candles, live, barrier, direction, symbol }) {
+export function PriceChart({ candles, live, barrier, direction, symbol, rangeLabel = "24h ago" }) {
   const W = 640;
   const H = 260;
   const pad = { l: 8, r: 72, t: 16, b: 22 };
@@ -37,7 +37,7 @@ export function PriceChart({ candles, live, barrier, direction, symbol }) {
   const ticks = [hi - span * 0.12, (hi + lo) / 2, lo + span * 0.12];
 
   return (
-    <svg viewBox={`0 0 ${W} ${H}`} className="h-auto w-full" role="img" aria-label={`${symbol} price over 24 hours${hasBarrier ? ` with the trigger at ${fmtPrice(barrier)}` : ""}`}>
+    <svg viewBox={`0 0 ${W} ${H}`} className="h-auto w-full" role="img" aria-label={`${symbol} price, ${rangeLabel} to now${hasBarrier ? ` with the trigger at ${fmtPrice(barrier)}` : ""}`}>
       <defs>
         <linearGradient id="line-fade" x1="0" x2="1">
           <stop offset="0" stopColor="#eceef1" stopOpacity="0.35" />
@@ -68,7 +68,7 @@ export function PriceChart({ candles, live, barrier, direction, symbol }) {
       )}
       <circle cx={x(last.t)} cy={y(last.v)} r="9" fill="#eceef1" opacity="0.12" />
       <circle cx={x(last.t)} cy={y(last.v)} r="4" fill="#eceef1" />
-      <text x={pad.l} y={H - 6} fill="#878d97" fontSize="11">24h ago</text>
+      <text x={pad.l} y={H - 6} fill="#878d97" fontSize="11">{rangeLabel}</text>
       <text x={W - pad.r} y={H - 6} fill="#878d97" fontSize="11" textAnchor="end">now</text>
     </svg>
   );

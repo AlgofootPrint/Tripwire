@@ -14,6 +14,8 @@ export function useTripwire() {
   const [myCovers, setMyCovers] = useState([]);
   const [allCovers, setAllCovers] = useState([]);
   const [error, setError] = useState(null);
+  const [payouts, setPayouts] = useState([]);
+  const lastStatus = useRef(new Map());
   const owner = wallet.publicKey;
   const tick = useRef(0);
 
@@ -25,7 +27,16 @@ export function useTripwire() {
       setProtocol(p);
       if (covers) {
         setAllCovers(covers);
-        setMyCovers(owner ? covers.filter((c) => c.owner.equals(owner)) : []);
+        const mine = owner ? covers.filter((c) => c.owner.equals(owner)) : [];
+        const fresh = [];
+        for (const c of mine) {
+          const key = c.address.toBase58();
+          const before = lastStatus.current.get(key);
+          if (before === 0 && c.status === 1) fresh.push(c);
+          lastStatus.current.set(key, c.status);
+        }
+        if (fresh.length) setPayouts((p) => [...fresh, ...p]);
+        setMyCovers(mine);
       }
       if (p.markets) setPrices((old) => {
         const next = { ...old };
@@ -62,5 +73,6 @@ export function useTripwire() {
     return () => subs.forEach((s) => connection.removeAccountChangeListener(s));
   }, [connection]);
 
-  return { protocol, prices, account, myCovers, allCovers, error, refresh, wallet, connection };
+  const dismissPayout = (address) => setPayouts((p) => p.filter((c) => !c.address.equals(address)));
+  return { protocol, prices, account, myCovers, allCovers, error, refresh, wallet, connection, payouts, dismissPayout };
 }
