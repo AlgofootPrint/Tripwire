@@ -327,6 +327,10 @@ export function CoverBuilder({ state, onBought }) {
               <Zap size={15} aria-hidden /> No wallet? Try it instantly with a demo wallet
             </button>
           </div>
+        ) : !account ? (
+          <button className="btn-primary" disabled>
+            <Loader2 className="animate-spin" size={18} aria-hidden /> Checking your wallet…
+          </button>
         ) : needsGas ? (
           <button className="btn-primary" onClick={getGas} disabled={busy !== null || !protocol?.deployed} data-testid="get-gas">
             {busy === "gas" ? <Loader2 className="animate-spin" size={18} aria-hidden /> : <Zap size={18} aria-hidden />} Get free devnet SOL for fees

@@ -55,7 +55,7 @@ export async function fetchProtocol(connection) {
   const [configInfo, vaultInfo, shareInfo] = infos;
   if (!configInfo) return { deployed: false };
   const coder = program.coder.accounts;
-  const config = coder.decode("Config", configInfo.data);
+  const config = coder.decode("config", configInfo.data);
   const vaultAmount = vaultInfo ? Number(vaultInfo.data.readBigUInt64LE(64)) : 0;
   const shareSupply = shareInfo ? Number(shareInfo.data.readBigUInt64LE(36)) : 0;
   const markets = MARKETS.map((m, i) => {
@@ -66,7 +66,7 @@ export async function fetchProtocol(connection) {
       price = priceInfo ? parsePriceUpdate(priceInfo.data, m.feedId) : null;
     } catch {}
     if (!info) return { ...m, address: marketKeys[i], listed: false, price };
-    const a = coder.decode("Market", info.data);
+    const a = coder.decode("market", info.data);
     return {
       ...m,
       address: marketKeys[i],
@@ -109,7 +109,7 @@ export async function fetchWallet(connection, owner) {
 }
 
 function decodeCover(program, pubkey, data) {
-  const c = program.coder.accounts.decode("Cover", data);
+  const c = program.coder.accounts.decode("cover", data);
   return {
     address: pubkey,
     owner: c.owner,

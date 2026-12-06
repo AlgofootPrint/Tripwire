@@ -44,7 +44,7 @@ async function loadCovers() {
     commitment: "confirmed",
     filters: [{ memcmp: { offset: 0, bytes: b58(coverDisc) } }, { memcmp: { offset: 165, bytes: "1" } }],
   });
-  covers = accounts.map((a) => ({ address: a.pubkey, ...program.coder.accounts.decode("Cover", a.account.data) }));
+  covers = accounts.map((a) => ({ address: a.pubkey, ...program.coder.accounts.decode("cover", a.account.data) }));
 }
 
 async function check(market, price) {
