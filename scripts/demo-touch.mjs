@@ -2,7 +2,8 @@
 // on SOL so that an ordinary price move touches one of them; the keeper (or
 // anyone) then triggers the payout.   node scripts/demo-touch.mjs [distancePct]
 import { homedir } from "node:os";
-import { BN } from "@coral-xyz/anchor";
+import anchor from "@coral-xyz/anchor";
+const { BN } = anchor;
 import { Keypair, LAMPORTS_PER_SOL, SystemProgram, Transaction, sendAndConfirmTransaction } from "@solana/web3.js";
 import { TOKEN_PROGRAM_ID, createAssociatedTokenAccountIdempotentInstruction, getAssociatedTokenAddressSync } from "@solana/spl-token";
 import { CONFIG, MARKETS, USDC_MINT, VAULT, connect, loadKeypair, log, marketPda, pda } from "./lib.mjs";

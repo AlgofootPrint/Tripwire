@@ -7,7 +7,8 @@
 //   ADMIN_KEYPAIR is optional and only needed for volatility updates.
 import { homedir } from "node:os";
 import { existsSync } from "node:fs";
-import { BN } from "@coral-xyz/anchor";
+import anchor from "@coral-xyz/anchor";
+const { BN } = anchor;
 import { TOKEN_PROGRAM_ID } from "@solana/spl-token";
 import { CONFIG, MARKETS, VAULT, annotate, connect, idl, loadKeypair, log, marketPda, symbolBytes } from "./lib.mjs";
 

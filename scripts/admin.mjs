@@ -3,7 +3,8 @@
 //   node scripts/admin.mjs seed <usdc>     faucet + deposit into the vault
 //   node scripts/admin.mjs vol SOL 11000   set a market's volatility (bps)
 import { homedir } from "node:os";
-import { BN } from "@coral-xyz/anchor";
+import anchor from "@coral-xyz/anchor";
+const { BN } = anchor;
 import { SystemProgram, SYSVAR_RENT_PUBKEY } from "@solana/web3.js";
 import { TOKEN_PROGRAM_ID, createAssociatedTokenAccountIdempotentInstruction, getAssociatedTokenAddressSync } from "@solana/spl-token";
 import { CONFIG, MARKETS, SHARE_MINT, USDC_MINT, VAULT, connect, loadKeypair, log, marketPda, symbolBytes } from "./lib.mjs";

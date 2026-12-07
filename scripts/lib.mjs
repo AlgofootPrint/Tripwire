@@ -1,6 +1,7 @@
 // Shared Node helpers for the admin and keeper scripts.
 import { readFileSync } from "node:fs";
-import { AnchorProvider, Program, Wallet } from "@coral-xyz/anchor";
+import anchor from "@coral-xyz/anchor";
+const { AnchorProvider, Program, Wallet } = anchor;
 import { Connection, Keypair, PublicKey } from "@solana/web3.js";
 
 export const idl = JSON.parse(readFileSync(new URL("../src/idl.json", import.meta.url)));
