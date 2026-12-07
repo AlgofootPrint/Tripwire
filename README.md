@@ -6,6 +6,18 @@
 - **Program (devnet):** [`6bVG5XpoabGQvdaA8KRmQEPkgfTu5WqrYGjCiXrz4DPR`](https://explorer.solana.com/address/6bVG5XpoabGQvdaA8KRmQEPkgfTu5WqrYGjCiXrz4DPR?cluster=devnet)
 - Built for the Solana *Perps and Prediction Markets* hackathon, December 2026. Everything in this repository was built during the hackathon.
 
+## Proof on devnet
+
+A real cover, settled by the keeper running in GitHub Actions, with no human action after purchase:
+
+| Step | Transaction | Signed by |
+|---|---|---|
+| Buy: short SOL, trigger $61.93, $100 payout | [`4uWUbq4n…`](https://explorer.solana.com/tx/4uWUbq4nVBpwpqGn2PYsBELNBoZzzcztNwDekqW3vZANLMnermdhEjhpbMkSDqMZr1gpzEUJEhjytX9N9WNDX8dR?cluster=devnet) | trader |
+| Arm on the next Pyth update | [`4qQj78m6…`](https://explorer.solana.com/tx/4qQj78m6ahTGzHcot8ynZbNFdo7dZszBRSFWhDJRM2fsWn57Qgfc5ibCZmAgenthtNNkEdGFGu8Lf83ZeRjqQC69?cluster=devnet) | keeper |
+| SOL touches $61.96: payout | [`cZLP9jwz…`](https://explorer.solana.com/tx/cZLP9jwzWKG6xK7QftXyBEcWHA2Le1x3S16Pn24VvLW85PV97Q6NQjQYCEQKmxuE8fnowE6jBW28r6RhSNjBhbb?cluster=devnet) | keeper |
+
+The trader's USDC went from 854.45 to 954.45.
+
 ## The problem
 
 A leveraged trader's worst moment is a wick through their liquidation price. The margin is gone, often in seconds, and today there is nothing to buy that pays out when it happens. Stop-losses fill late in the same thin books, and adding margin ties up capital that is idle most of the time.
