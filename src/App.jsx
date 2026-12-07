@@ -125,7 +125,7 @@ export default function App() {
           <a className="hover:text-fg" href={explorer("address", PROGRAM_ID.toBase58())} target="_blank" rel="noreferrer">
             Program {PROGRAM_ID.toBase58().slice(0, 4)}…
           </a>
-          <a className="inline-flex items-center gap-1 hover:text-fg" href="https://github.com/AlgofootPrint/tripwire" target="_blank" rel="noreferrer">
+          <a className="inline-flex items-center gap-1 hover:text-fg" href="https://github.com/AlgofootPrint/Tripwire" target="_blank" rel="noreferrer">
             <Code2 size={13} aria-hidden /> Source
           </a>
         </span>

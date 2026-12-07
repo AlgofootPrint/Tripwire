@@ -83,8 +83,21 @@ export function MyCovers({ state }) {
     }
   }
 
+  const urgent = myCovers.filter((c) => {
+    const m = marketOf(protocol, c);
+    const k = coverState(c, m ? prices[m.symbol] : null, now).key;
+    return k === "touched" || k === "armable";
+  });
   return (
     <div className="grid gap-3">
+      {urgent.length > 0 && (
+        <div role="alert" className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-wire/50 bg-wire-soft px-4 py-3 text-[13px]">
+          <span>
+            <strong className="text-fg">Action available on {urgent.length} cover{urgent.length > 1 ? "s" : ""}.</strong>{" "}
+            <span className="text-muted">The keeper normally does this within seconds; if it hasn't, use the button on the card. A touch must be claimed while Pyth still shows it.</span>
+          </span>
+        </div>
+      )}
       {notice && (
         <p role={notice.ok ? "status" : "alert"} className={`text-[13px] ${notice.ok ? "text-safe" : "text-wire"}`}>
           {notice.text}{" "}
