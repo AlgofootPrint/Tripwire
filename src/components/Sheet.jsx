@@ -2,7 +2,7 @@ import React, { useEffect, useRef } from "react";
 import { X } from "lucide-react";
 
 /** Accessible modal sheet: focus moves in, Escape and backdrop close, focus returns. */
-export function Sheet({ open, onClose, title, children, labelledBy = "sheet-title" }) {
+export function Sheet({ open, onClose, title, children, labelledBy = "sheet-title", wide = false }) {
   const panel = useRef(null);
   const opener = useRef(null);
   useEffect(() => {
@@ -38,7 +38,7 @@ export function Sheet({ open, onClose, title, children, labelledBy = "sheet-titl
   if (!open) return null;
   return (
     <div className="sheet-backdrop" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div ref={panel} className="sheet" role="dialog" aria-modal="true" aria-labelledby={labelledBy} tabIndex={-1}>
+      <div ref={panel} className={`sheet ${wide ? "sheet-wide" : ""}`} role="dialog" aria-modal="true" aria-labelledby={labelledBy} tabIndex={-1}>
         <div className="flex items-start justify-between gap-3">
           <h2 id={labelledBy} className="display text-[30px] leading-none">
             {title}

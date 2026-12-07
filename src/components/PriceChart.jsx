@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from "react";
+import React, { useEffect, useId, useMemo, useRef, useState } from "react";
 import { price as fmtPrice } from "../format.js";
 
 /**
@@ -6,13 +6,26 @@ import { price as fmtPrice } from "../format.js";
  * (pointer or keyboard) when onBarrierChange is given; hovering shows a
  * crosshair with price and time.
  */
-export function PriceChart({ candles, live, barrier, direction, symbol, rangeLabel = "24h ago", covers = [], onBarrierChange }) {
+export function PriceChart({ candles, live, barrier, direction, symbol, rangeLabel = "24h ago", covers = [], onBarrierChange, mode = "line", height }) {
   const points = useMemo(() => {
     const pts = candles.map((c) => ({ t: c.t, v: c.close }));
     if (live) pts.push({ t: Date.now(), v: live });
     return pts;
   }, [candles, live]);
+  // OHLC bars for candle mode; the live price feeds the latest candle.
+  const bars = useMemo(() => {
+    const b = candles.filter((c) => c.open > 0 && c.high > 0).map((c) => ({ ...c }));
+    if (b.length && live) {
+      const lastBar = b.at(-1);
+      lastBar.close = live;
+      lastBar.high = Math.max(lastBar.high, live);
+      lastBar.low = Math.min(lastBar.low, live);
+    }
+    return b;
+  }, [candles, live]);
+  const candleMode = mode === "candles" && bars.length >= 2;
   // Drawn in real pixels (measured width), so labels stay readable on phones.
+  const uid = useId().replace(/:/g, "");
   const box = useRef(null);
   const svg = useRef(null);
   const [W, setW] = useState(640);
@@ -25,7 +38,7 @@ export function PriceChart({ candles, live, barrier, direction, symbol, rangeLab
     ro.observe(el);
     return () => ro.disconnect();
   }, [points.length < 2]); // eslint-disable-line react-hooks/exhaustive-deps
-  const H = Math.round(Math.min(320, Math.max(220, W * 0.44)));
+  const H = height ?? Math.round(Math.min(320, Math.max(220, W * 0.44)));
   const pad = { l: 4, r: 74, t: 16, b: 24 };
 
   if (points.length < 2) {
@@ -35,7 +48,7 @@ export function PriceChart({ candles, live, barrier, direction, symbol, rangeLab
       </div>
     );
   }
-  const values = points.map((p) => p.v);
+  const values = candleMode ? bars.flatMap((c) => [c.high, c.low]) : points.map((p) => p.v);
   const hasBarrier = Number.isFinite(barrier) && barrier > 0;
   let lo, hi;
   if (drag) ({ lo, hi } = drag);
@@ -47,8 +60,8 @@ export function PriceChart({ candles, live, barrier, direction, symbol, rangeLab
     hi += span0 * 0.14;
   }
   const span = hi - lo;
-  const t0 = points[0].t;
-  const t1 = points.at(-1).t;
+  const t0 = candleMode ? bars[0].t : points[0].t;
+  const t1 = candleMode ? bars.at(-1).t : points.at(-1).t;
   const innerW = W - pad.l - pad.r;
   const x = (t) => pad.l + ((t - t0) / (t1 - t0 || 1)) * innerW;
   const y = (v) => pad.t + (1 - (v - lo) / (hi - lo)) * (H - pad.t - pad.b);
@@ -91,8 +104,9 @@ export function PriceChart({ candles, live, barrier, direction, symbol, rangeLab
     const px = localX(e);
     if (px < pad.l || px > W - pad.r) return setHover(null);
     const t = t0 + ((px - pad.l) / innerW) * (t1 - t0);
-    let best = points[0];
-    for (const p of points) if (Math.abs(p.t - t) < Math.abs(best.t - t)) best = p;
+    const pool = candleMode ? bars.map((c) => ({ t: c.t, v: c.close, c })) : points;
+    let best = pool[0];
+    for (const p of pool) if (Math.abs(p.t - t) < Math.abs(best.t - t)) best = p;
     setHover(best);
   };
   const endDrag = () => setDrag(null);
@@ -122,18 +136,18 @@ export function PriceChart({ candles, live, barrier, direction, symbol, rangeLab
         onPointerLeave={() => !drag && setHover(null)}
       >
         <defs>
-          <linearGradient id="pc-line" x1="0" x2="1">
+          <linearGradient id={`pc-line-${uid}`} x1="0" x2="1">
             <stop offset="0" stopColor="#eceef1" stopOpacity="0.4" />
             <stop offset="1" stopColor="#eceef1" stopOpacity="1" />
           </linearGradient>
-          <linearGradient id="pc-area" x1="0" x2="0" y1="0" y2="1">
+          <linearGradient id={`pc-area-${uid}`} x1="0" x2="0" y1="0" y2="1">
             <stop offset="0" stopColor="#eceef1" stopOpacity="0.09" />
             <stop offset="1" stopColor="#eceef1" stopOpacity="0" />
           </linearGradient>
-          <pattern id="pc-hatch" width="8" height="8" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+          <pattern id={`pc-hatch-${uid}`} width="8" height="8" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
             <line x1="0" y1="0" x2="0" y2="8" stroke="#ff5a36" strokeOpacity="0.16" strokeWidth="3" />
           </pattern>
-          <filter id="pc-glow" filterUnits="userSpaceOnUse" x="0" y="0" width={W} height={H}>
+          <filter id={`pc-glow-${uid}`} filterUnits="userSpaceOnUse" x="0" y="0" width={W} height={H}>
             <feGaussianBlur stdDeviation="3" result="b" />
             <feMerge>
               <feMergeNode in="b" />
@@ -151,9 +165,30 @@ export function PriceChart({ candles, live, barrier, direction, symbol, rangeLab
             )}
           </g>
         ))}
-        {zone && zone.h > 0 && <rect x={pad.l} y={zone.y} width={innerW} height={zone.h} fill="url(#pc-hatch)" />}
-        <path d={area} fill="url(#pc-area)" />
-        <path d={path} fill="none" stroke="url(#pc-line)" strokeWidth="2" strokeLinejoin="round" strokeLinecap="round" />
+        {zone && zone.h > 0 && <rect x={pad.l} y={zone.y} width={innerW} height={zone.h} fill={`url(#pc-hatch-${uid})`} />}
+        {candleMode ? (
+          <g>
+            {bars.map((c, i) => {
+              const cx = x(c.t);
+              const bw = Math.max(2, Math.min(12, (innerW / bars.length) * 0.62));
+              const up = c.close >= c.open;
+              const color = up ? "#c2f25f" : "#f26d6d";
+              const top = y(Math.max(c.open, c.close));
+              const bot = y(Math.min(c.open, c.close));
+              return (
+                <g key={i}>
+                  <line x1={cx} x2={cx} y1={y(c.high)} y2={y(c.low)} stroke={color} strokeOpacity="0.7" strokeWidth="1" />
+                  <rect x={cx - bw / 2} y={top} width={bw} height={Math.max(1, bot - top)} rx="1" fill={color} fillOpacity={up ? 0.85 : 0.8} />
+                </g>
+              );
+            })}
+          </g>
+        ) : (
+          <>
+            <path d={area} fill={`url(#pc-area-${uid})`} />
+            <path d={path} fill="none" stroke={`url(#pc-line-${uid})`} strokeWidth="2" strokeLinejoin="round" strokeLinecap="round" />
+          </>
+        )}
         {covers
           .filter((c) => c > lo && c < hi)
           .map((c, i) => (
@@ -164,8 +199,17 @@ export function PriceChart({ candles, live, barrier, direction, symbol, rangeLab
               </text>
             </g>
           ))}
-        <circle cx={x(last.t)} cy={y(last.v)} r="10" fill="#eceef1" opacity="0.12" className="live-ping" />
-        <circle cx={x(last.t)} cy={y(last.v)} r="4" fill="#eceef1" />
+        {!candleMode && (
+          <>
+            <circle cx={x(last.t)} cy={y(last.v)} r="10" fill="#eceef1" opacity="0.12" className="live-ping" />
+            <circle cx={x(last.t)} cy={y(last.v)} r="4" fill="#eceef1" />
+          </>
+        )}
+        {candleMode && live && (
+          <g>
+            <line x1={pad.l} x2={W - pad.r} y1={y(live)} y2={y(live)} stroke="#eceef1" strokeOpacity="0.25" strokeDasharray="2 3" />
+          </g>
+        )}
         {hover && !drag && (
           <g pointerEvents="none">
             <line x1={x(hover.t)} x2={x(hover.t)} y1={pad.t} y2={H - pad.b} stroke="rgb(255 255 255 / 0.18)" />
@@ -185,7 +229,7 @@ export function PriceChart({ candles, live, barrier, direction, symbol, rangeLab
             style={{ cursor: editable ? (drag ? "grabbing" : "ns-resize") : "default" }}
           >
             {editable && <rect x={pad.l} y={by - 14} width={W - pad.l} height={28} fill="transparent" />}
-            <line x1={pad.l} x2={W - pad.r} y1={by} y2={by} stroke="#ff5a36" strokeWidth={drag ? 3 : 2} strokeDasharray="7 5" filter="url(#pc-glow)" className={drag ? "" : "wire-pulse"} />
+            <line x1={pad.l} x2={W - pad.r} y1={by} y2={by} stroke="#ff5a36" strokeWidth={drag ? 3 : 2} strokeDasharray="7 5" filter={`url(#pc-glow-${uid})`} className={drag ? "" : "wire-pulse"} />
             <rect x={W - pad.r + 4} y={by - 13} width={pad.r - 6} height={26} rx="7" fill="#ff5a36" />
             <text x={W - pad.r + 4 + (pad.r - 6) / 2} y={by + 4} fill="#1a0703" fontSize="11.5" fontWeight="700" textAnchor="middle" fontFamily="var(--font-mono)">
               {fmtPrice(barrier)}
@@ -210,7 +254,16 @@ export function PriceChart({ candles, live, barrier, direction, symbol, rangeLab
           className="pointer-events-none absolute top-2 rounded-lg border border-line-strong bg-canvas/90 px-2.5 py-1.5 text-[12px] backdrop-blur"
           style={{ left: `clamp(8px, ${(x(hover.t) / W) * 100}% - 60px, calc(100% - 150px))` }}
         >
-          <div className="font-mono text-fg tabular">{fmtPrice(hover.v)}</div>
+          {hover.c ? (
+            <div className="grid grid-cols-[auto_auto] gap-x-2 font-mono tabular">
+              <span className="text-faint">O</span><span>{fmtPrice(hover.c.open)}</span>
+              <span className="text-faint">H</span><span>{fmtPrice(hover.c.high)}</span>
+              <span className="text-faint">L</span><span>{fmtPrice(hover.c.low)}</span>
+              <span className="text-faint">C</span><span>{fmtPrice(hover.c.close)}</span>
+            </div>
+          ) : (
+            <div className="font-mono text-fg tabular">{fmtPrice(hover.v)}</div>
+          )}
           <div className="text-faint">{new Date(hover.t).toLocaleString("en-US", { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" })}</div>
         </div>
       )}

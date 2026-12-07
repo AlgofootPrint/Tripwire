@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { useWalletModal } from "@solana/wallet-adapter-react-ui";
 import { DemoWalletName } from "../demoWallet.js";
-import { AlertTriangle, ArrowDownRight, ArrowUpRight, Check, Download, Loader2, ShieldCheck, X as XIcon, Zap } from "lucide-react";
+import { AlertTriangle, ArrowDownRight, ArrowUpRight, CandlestickChart, Check, Download, LineChart, Loader2, Maximize2, ShieldCheck, X as XIcon, Zap } from "lucide-react";
 import { MARKETS, explorer } from "../config.js";
 import { quotePremium } from "../pricing.js";
 import { buyCover, claimFaucet, friendlyError } from "../chain.js";
@@ -36,6 +36,20 @@ export function CoverBuilder({ state, onBought }) {
   const [candles, setCandles] = useState([]);
   const [dayCandles, setDayCandles] = useState([]);
   const [range, setRange] = useState("24h");
+  const [chartMode, setChartMode] = useState(() => {
+    try {
+      return localStorage.getItem("tripwire.chart") === "candles" ? "candles" : "line";
+    } catch {
+      return "line";
+    }
+  });
+  const [expanded, setExpanded] = useState(false);
+  const pickMode = (m) => {
+    setChartMode(m);
+    try {
+      localStorage.setItem("tripwire.chart", m);
+    } catch {}
+  };
   const [ticks, setTicks] = useState([]);
   const [busy, setBusy] = useState(null);
   const [notice, setNotice] = useState(null);
@@ -113,6 +127,9 @@ export function CoverBuilder({ state, onBought }) {
     const lastCandle = candles.at(-1)?.t ?? 0;
     return [...candles, ...ticks.filter((k) => k.t > lastCandle)];
   }, [candles, ticks]);
+  const myLines = (state.myCovers ?? [])
+    .filter((c) => c.status === 0 && protocol?.markets?.find((m) => m.symbol === symbol)?.address.equals(c.market))
+    .map((c) => c.barrier * 10 ** c.expo);
   const distance = spot && triggerNum > 0 ? Math.abs(triggerNum / spot - 1) : null;
   const capacity = protocol?.deployed ? Math.max(0, (protocol.vaultAmount * config.maxUtilizationBps) / 10_000 - protocol.config.locked) : null;
   const maxPayout = market?.maxPayout ?? 10_000 * USDC;
@@ -234,20 +251,17 @@ export function CoverBuilder({ state, onBought }) {
           </div>
         </div>
         <div className="mt-3">
-          <div className="mb-1 flex justify-end gap-1" role="group" aria-label="Chart range">
-            {["1h", "24h"].map((r) => (
-              <button key={r} className="chip h-7 text-[12px]" aria-pressed={range === r} onClick={() => setRange(r)}>{r}</button>
-            ))}
-          </div>
+          <ChartToolbar range={range} setRange={setRange} mode={chartMode} setMode={pickMode} onExpand={() => setExpanded(true)} />
           <PriceChart
-            candles={series}
+            candles={chartMode === "candles" ? candles : series}
+            mode={chartMode}
             live={spot}
             barrier={triggerNum}
             direction={direction}
             symbol={symbol}
             rangeLabel={range === "1h" ? "1h ago" : "24h ago"}
             onBarrierChange={(p) => setTrigger(String(roundPrice(p)))}
-            covers={(state.myCovers ?? []).filter((c) => c.status === 0 && protocol?.markets?.find((m) => m.symbol === symbol)?.address.equals(c.market)).map((c) => c.barrier * 10 ** c.expo)}
+            covers={myLines}
           />
         </div>
         <dl className="mt-3 grid grid-cols-2 gap-3 border-t border-line pt-3 text-[13px] sm:grid-cols-4">
@@ -439,6 +453,41 @@ export function CoverBuilder({ state, onBought }) {
           </p>
         )}
       </div>
+      <Sheet open={expanded} onClose={() => setExpanded(false)} title={`${symbol} · ${range}`} labelledBy="chart-title" wide>
+        <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
+          <div role="group" aria-label="Market" className="flex gap-1.5">
+            {MARKETS.map((m) => (
+              <button key={m.symbol} className="chip" aria-pressed={m.symbol === symbol} onClick={() => { setSymbol(m.symbol); setTrigger(""); }}>
+                {m.symbol}
+              </button>
+            ))}
+          </div>
+          <div className="flex items-center gap-4">
+            <span className="font-mono text-xl font-semibold tabular"><Tick value={spot}>{spot ? fmtPrice(spot) : "—"}</Tick></span>
+            <ChartToolbar range={range} setRange={setRange} mode={chartMode} setMode={pickMode} />
+          </div>
+        </div>
+        <div className="mt-3">
+          <PriceChart
+            candles={chartMode === "candles" ? candles : series}
+            mode={chartMode}
+            live={spot}
+            barrier={triggerNum}
+            direction={direction}
+            symbol={symbol}
+            rangeLabel={range === "1h" ? "1h ago" : "24h ago"}
+            onBarrierChange={(p) => setTrigger(String(roundPrice(p)))}
+            covers={myLines}
+            height={typeof window !== "undefined" ? Math.max(320, Math.min(640, window.innerHeight - 260)) : 520}
+          />
+        </div>
+        {quote && !quote.error && (
+          <p className="mt-3 text-[13px] text-muted">
+            Trigger <span className="font-mono text-wire">{fmtPrice(triggerNum)}</span> ({signedDist > 0 ? "+" : ""}{signedDist?.toFixed(1)}%) · premium{" "}
+            <span className="font-mono text-fg">{usd(quote.premium / USDC)}</span> for {usd(payoutNum)} · {durLong}. Drag the wire to adjust.
+          </p>
+        )}
+      </Sheet>
       <Sheet open={review && !!quote && !quote.error} onClose={() => setReview(false)} title="Review cover" labelledBy="review-title">
         {quote && !quote.error && (
           <div className="mt-4 grid gap-4" data-testid="review">
@@ -477,6 +526,32 @@ export function CoverBuilder({ state, onBought }) {
         )}
       </Sheet>
     </section>
+  );
+}
+
+function ChartToolbar({ range, setRange, mode, setMode, onExpand }) {
+  return (
+    <div className="mb-1 flex flex-wrap items-center justify-end gap-1">
+      <div role="group" aria-label="Chart range" className="flex gap-1">
+        {["1h", "24h"].map((r) => (
+          <button key={r} className="chip h-7 text-[12px]" aria-pressed={range === r} onClick={() => setRange(r)}>{r}</button>
+        ))}
+      </div>
+      <span className="mx-1 h-4 w-px bg-line-strong" aria-hidden />
+      <div role="group" aria-label="Chart type" className="flex gap-1">
+        <button className="chip h-7 px-2" aria-pressed={mode === "line"} onClick={() => setMode("line")} aria-label="Line chart" title="Line">
+          <LineChart size={14} aria-hidden />
+        </button>
+        <button className="chip h-7 px-2" aria-pressed={mode === "candles"} onClick={() => setMode("candles")} aria-label="Candlestick chart" title="Candles">
+          <CandlestickChart size={14} aria-hidden />
+        </button>
+      </div>
+      {onExpand && (
+        <button className="chip h-7 px-2" onClick={onExpand} aria-label="Expand chart" title="Expand">
+          <Maximize2 size={14} aria-hidden />
+        </button>
+      )}
+    </div>
   );
 }
 

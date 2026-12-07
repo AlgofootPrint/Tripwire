@@ -32,5 +32,5 @@ export async function fetchPacificaPositions(address, symbols) {
 export async function fetchCandles(symbol, hours = 24, interval = "15m") {
   const end = Date.now();
   const rows = await get(`kline?symbol=${encodeURIComponent(symbol)}&interval=${interval}&start_time=${end - hours * 3_600_000}&end_time=${end}`);
-  return rows.map((c) => ({ t: Number(c.t), close: Number(c.c), high: Number(c.h), low: Number(c.l) })).filter((c) => c.close > 0);
+  return rows.map((c) => ({ t: Number(c.t), open: Number(c.o), close: Number(c.c), high: Number(c.h), low: Number(c.l) })).filter((c) => c.close > 0 && c.open > 0);
 }
