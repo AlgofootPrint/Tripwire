@@ -8,6 +8,7 @@ import "@solana/wallet-adapter-react-ui/styles.css";
 import "./index.css";
 import { RPC_URL } from "./config.js";
 import App from "./App.jsx";
+import { ToastProvider } from "./toast.jsx";
 import { DemoWalletAdapter } from "./demoWallet.js";
 
 function Root() {
@@ -18,7 +19,9 @@ function Root() {
     <ConnectionProvider endpoint={RPC_URL} config={{ commitment: "confirmed" }}>
       <WalletProvider wallets={wallets} autoConnect>
         <WalletModalProvider>
-          <App />
+          <ToastProvider>
+            <App />
+          </ToastProvider>
         </WalletModalProvider>
       </WalletProvider>
     </ConnectionProvider>

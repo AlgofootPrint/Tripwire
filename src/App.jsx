@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { WalletMultiButton } from "@solana/wallet-adapter-react-ui";
 import { Code2 } from "lucide-react";
 import { useTripwire } from "./useTripwire.js";
@@ -10,26 +10,58 @@ import { Activity, MyCovers, Vault } from "./components/Panels.jsx";
 import { CLUSTER, MARKETS, PROGRAM_ID, explorer } from "./config.js";
 import { price as fmtPrice, usdc } from "./format.js";
 
-const TABS = [
-  { id: "mine", label: "My covers" },
-  { id: "vault", label: "Underwrite" },
-  { id: "market", label: "Live market" },
+const PAGES = [
+  { id: "insure", label: "Insure" },
+  { id: "portfolio", label: "Portfolio" },
+  { id: "underwrite", label: "Underwrite" },
+  { id: "market", label: "Market" },
 ];
+
+function useRoute() {
+  const read = () => {
+    const id = window.location.hash.replace(/^#\/?/, "");
+    return PAGES.some((p) => p.id === id) ? id : "insure";
+  };
+  const [route, setRoute] = useState(read);
+  useEffect(() => {
+    const on = () => {
+      setRoute(read());
+      window.scrollTo({ top: 0, behavior: "instant" });
+    };
+    window.addEventListener("hashchange", on);
+    return () => window.removeEventListener("hashchange", on);
+  }, []);
+  return route;
+}
 
 export default function App() {
   const state = useTripwire();
-  const [tab, setTab] = useState("mine");
+  const route = useRoute();
   const { protocol, prices, account } = state;
+  const activeMine = state.myCovers.filter((c) => c.status === 0).length;
+  useEffect(() => {
+    document.title = route === "insure" ? "Tripwire · Liquidation cover on Solana" : `${PAGES.find((p) => p.id === route).label} · Tripwire`;
+  }, [route]);
 
   return (
     <div className="mx-auto flex min-h-dvh max-w-[1240px] flex-col px-4 sm:px-6">
-      <header className="flex items-center justify-between gap-3 py-4">
-        <a href="/" className="flex items-center gap-2.5" aria-label="Tripwire home">
-          <Mark size={32} />
-          <span className="display text-[26px] leading-none">Trip<em>wire</em></span>
-          <span className="rounded-md border border-amber/30 bg-amber/10 px-1.5 py-0.5 text-[11px] font-medium text-amber">{CLUSTER}</span>
-        </a>
+      <header className="sticky top-0 z-40 -mx-4 flex items-center justify-between gap-3 border-b border-line bg-canvas/80 px-4 py-3 backdrop-blur-md sm:-mx-6 sm:px-6">
+        <div className="flex items-center gap-6">
+          <a href="#/" className="flex items-center gap-2.5" aria-label="Tripwire home">
+            <Mark size={30} />
+            <span className="display text-[24px] leading-none">Trip<em>wire</em></span>
+          </a>
+          <nav aria-label="Main" className="hidden items-center gap-1 md:flex">
+            {PAGES.map((p) => (
+              <a key={p.id} href={`#/${p.id === "insure" ? "" : p.id}`} className="nav-link" aria-current={route === p.id ? "page" : undefined}>
+                {p.label}
+                {p.id === "portfolio" && activeMine > 0 && <span className="rounded-md bg-wire px-1.5 text-[11px] font-semibold text-wire-ink">{activeMine}</span>}
+              </a>
+            ))}
+          </nav>
+        </div>
         <div className="flex items-center gap-2">
+          <span className="hidden rounded-md border border-amber/30 bg-amber/10 px-1.5 py-0.5 text-[11px] font-medium text-amber sm:inline">{CLUSTER}</span>
           {account && (
             <span className="hidden font-mono text-[13px] text-muted tabular sm:inline" data-testid="wallet-usdc">
               {usdc(account.usdc)}
@@ -38,8 +70,16 @@ export default function App() {
           <WalletMultiButton />
         </div>
       </header>
+      <nav aria-label="Main (mobile)" className="-mx-4 flex gap-1 overflow-x-auto border-b border-line px-4 py-2 md:hidden">
+        {PAGES.map((p) => (
+          <a key={p.id} href={`#/${p.id === "insure" ? "" : p.id}`} className="nav-link shrink-0" aria-current={route === p.id ? "page" : undefined}>
+            {p.label}
+            {p.id === "portfolio" && activeMine > 0 && <span className="rounded-md bg-wire px-1.5 text-[11px] font-semibold text-wire-ink">{activeMine}</span>}
+          </a>
+        ))}
+      </nav>
 
-      <div className="hidden gap-5 border-y border-line py-2 text-[13px] sm:flex" aria-label="Live Pyth prices">
+      <div className="hidden gap-5 py-2.5 text-[13px] sm:flex" aria-label="Live Pyth prices">
         {MARKETS.map((m) => (
           <span key={m.symbol} className="flex gap-1.5">
             <span className="text-faint">{m.symbol}</span>
@@ -59,62 +99,58 @@ export default function App() {
           <button className="btn-ghost h-8" onClick={() => state.dismissPayout(c.address)}>Close</button>
         </div>
       ))}
+
       <main className="flex-1">
-        <section className="grid items-center gap-8 py-10 sm:py-14 lg:grid-cols-[minmax(0,1.05fr)_minmax(0,0.95fr)] lg:gap-12">
-          <div>
-            <p className="eyebrow rise">Liquidation cover · Solana</p>
-            <h1 className="display rise rise-1 mt-4 text-[52px] sm:text-[76px]">
-              Your liquidation, <em>insured.</em>
-            </h1>
-            <p className="rise rise-2 mt-5 max-w-xl text-[16px] leading-relaxed text-muted sm:text-[18px]">
-              Set a tripwire at your perp liquidation price. If the market touches it before your cover ends, Tripwire pays you
-              in seconds, proven by the Pyth price on Solana. No claims, no committee.
-            </p>
-            <div className="rise rise-3 mt-7 flex flex-wrap gap-2.5">
-              <a href="#insure" className="btn-primary h-11 w-auto px-5">Insure a position</a>
-              <button className="btn-ghost h-11 px-5 text-[14px]" onClick={() => { setTab("vault"); document.getElementById("views")?.scrollIntoView({ behavior: "smooth" }); }}>
-                Underwrite and earn premiums
-              </button>
+        {route === "insure" && (
+          <>
+            <section className="relative grid items-center gap-8 py-10 sm:py-14 lg:grid-cols-[minmax(0,1.05fr)_minmax(0,0.95fr)] lg:gap-12">
+              <div className="hero-grid pointer-events-none absolute inset-0 -z-10" aria-hidden />
+              <div>
+                <p className="eyebrow rise">Liquidation cover · Solana</p>
+                <h1 className="display rise rise-1 mt-4 text-[52px] sm:text-[76px]">
+                  Your liquidation, <em>insured.</em>
+                </h1>
+                <p className="rise rise-2 mt-5 max-w-xl text-[16px] leading-relaxed text-muted sm:text-[18px]">
+                  Set a tripwire at your perp liquidation price. If the market touches it before your cover ends, Tripwire pays you
+                  in seconds, proven by the Pyth price on Solana. No claims, no committee.
+                </p>
+                <div className="rise rise-3 mt-7 flex flex-wrap gap-2.5">
+                  <a href="#insure" className="btn-primary h-11 w-auto px-5">Insure a position</a>
+                  <a href="#/underwrite" className="btn-ghost h-11 px-5 text-[14px]">Underwrite and earn premiums</a>
+                </div>
+                <dl className="rise rise-4 mt-8 grid max-w-lg grid-cols-3 gap-4 border-t border-line pt-5">
+                  <HeroStat label="Covers written" value={protocol?.deployed ? protocol.config.coverCount : null} format={(v) => String(Math.round(v))} />
+                  <HeroStat label="Paid to traders" value={protocol?.deployed ? protocol.config.totalPayouts : null} format={(v) => usdc(v)} />
+                  <HeroStat label="Vault backing" value={protocol?.deployed ? protocol.vaultAmount : null} format={(v) => usdc(v)} />
+                </dl>
+              </div>
+              <div className="rise rise-2">
+                <HeroDemo />
+              </div>
+            </section>
+            <div id="insure" className="scroll-mt-24" />
+            <CoverBuilder state={state} />
+            <HowItWorks />
+          </>
+        )}
+        {route === "portfolio" && (
+          <Page eyebrow="Your protection" title={<>Port<em>folio</em></>} sub="Every cover you hold, how close each trigger is, and what has paid out.">
+            <PortfolioSummary state={state} />
+            <div className="mt-4">
+              <MyCovers state={state} />
             </div>
-            <dl className="rise rise-4 mt-8 grid max-w-lg grid-cols-3 gap-4 border-t border-line pt-5">
-              <HeroStat label="Covers written" value={protocol?.deployed ? protocol.config.coverCount : null} format={(v) => String(Math.round(v))} />
-              <HeroStat label="Paid to traders" value={protocol?.deployed ? protocol.config.totalPayouts : null} format={(v) => usdc(v)} />
-              <HeroStat label="Vault backing" value={protocol?.deployed ? protocol.vaultAmount : null} format={(v) => usdc(v)} />
-            </dl>
-          </div>
-          <div className="rise rise-2">
-            <HeroDemo />
-          </div>
-        </section>
-
-        <div id="insure" className="scroll-mt-6" />
-        <CoverBuilder state={state} onBought={() => setTab("mine")} />
-
-        <section id="views" className="mt-10 scroll-mt-6" aria-label="Covers and vault">
-          <div role="tablist" aria-label="Views" className="mb-4 flex gap-1 border-b border-line">
-            {TABS.map((t) => (
-              <button
-                key={t.id}
-                role="tab"
-                aria-selected={tab === t.id}
-                aria-controls={`panel-${t.id}`}
-                id={`tab-${t.id}`}
-                onClick={() => setTab(t.id)}
-                className={`-mb-px whitespace-nowrap border-b-2 px-2.5 py-2.5 text-[14px] font-medium transition-colors sm:px-3 ${tab === t.id ? "border-wire text-fg" : "border-transparent text-muted hover:text-fg"}`}
-              >
-                {t.label}
-                {t.id === "mine" && state.myCovers.length > 0 && <span className="ml-1.5 text-faint">{state.myCovers.length}</span>}
-              </button>
-            ))}
-          </div>
-          <div role="tabpanel" id={`panel-${tab}`} aria-labelledby={`tab-${tab}`}>
-            {tab === "mine" && <MyCovers state={state} />}
-            {tab === "vault" && <Vault state={state} />}
-            {tab === "market" && <Activity state={state} />}
-          </div>
-        </section>
-
-        <HowItWorks />
+          </Page>
+        )}
+        {route === "underwrite" && (
+          <Page eyebrow="Earn premiums" title={<>Under<em>write</em></>} sub="Back covers with USDC and earn the premiums traders pay. Every payout is fully collateralised by the vault.">
+            <Vault state={state} />
+          </Page>
+        )}
+        {route === "market" && (
+          <Page eyebrow="Everything on chain" title={<>Live <em>market</em></>} sub="Every cover written on Tripwire, read directly from Solana.">
+            <Activity state={state} />
+          </Page>
+        )}
       </main>
 
       <footer className="mt-16 flex flex-wrap items-center justify-between gap-3 border-t border-line py-6 text-[12px] text-faint">
@@ -131,6 +167,48 @@ export default function App() {
         </span>
       </footer>
     </div>
+  );
+}
+
+function Page({ eyebrow, title, sub, children }) {
+  return (
+    <section className="py-8 sm:py-10">
+      <p className="eyebrow rise">{eyebrow}</p>
+      <h1 className="display rise rise-1 mt-3 text-[44px] sm:text-[56px]">{title}</h1>
+      <p className="rise rise-2 mt-3 max-w-2xl text-[15px] leading-relaxed text-muted">{sub}</p>
+      <div className="rise rise-3 mt-7">{children}</div>
+    </section>
+  );
+}
+
+function PortfolioSummary({ state }) {
+  const { myCovers, prices, protocol, wallet } = state;
+  if (!wallet.publicKey || !myCovers.length) return null;
+  const active = myCovers.filter((c) => c.status === 0);
+  const sym = (c) => protocol?.markets?.find((m) => m.address.equals(c.market))?.symbol;
+  const distances = active
+    .map((c) => {
+      const p = prices[sym(c)];
+      return p ? Math.abs((c.barrier * 10 ** c.expo) / p.usd - 1) : null;
+    })
+    .filter((d) => d !== null);
+  const closest = distances.length ? Math.min(...distances) : null;
+  const stats = [
+    ["Active covers", String(active.length)],
+    ["Protection in force", usdc(active.reduce((a, c) => a + c.payout, 0))],
+    ["Premiums paid", usdc(myCovers.filter((c) => c.status !== 3).reduce((a, c) => a + c.premium, 0))],
+    ["Payouts received", usdc(myCovers.filter((c) => c.status === 1).reduce((a, c) => a + c.payout, 0))],
+    ["Nearest trigger", closest === null ? "—" : `${(closest * 100).toFixed(2)}% away`],
+  ];
+  return (
+    <dl className="card grid grid-cols-2 gap-4 p-5 sm:grid-cols-5">
+      {stats.map(([k, v]) => (
+        <div key={k}>
+          <dt className="text-[12px] text-faint">{k}</dt>
+          <dd className="mt-1 font-mono text-[18px] tabular">{v}</dd>
+        </div>
+      ))}
+    </dl>
   );
 }
 
@@ -192,7 +270,7 @@ function HowItWorks() {
     },
   ];
   return (
-    <section className="mt-14" aria-labelledby="how-title">
+    <section className="mt-16" aria-labelledby="how-title">
       <p className="eyebrow">Three steps</p>
       <h2 id="how-title" className="display mt-2 text-[34px] sm:text-[42px]">How it <em>works</em></h2>
       <ol className="mt-4 grid gap-3 md:grid-cols-3">

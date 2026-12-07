@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { useWalletModal } from "@solana/wallet-adapter-react-ui";
 import { DemoWalletName } from "../demoWallet.js";
-import { ArrowDownRight, ArrowUpRight, Download, Loader2, ShieldCheck, Zap } from "lucide-react";
+import { AlertTriangle, ArrowDownRight, ArrowUpRight, Check, Download, Loader2, ShieldCheck, X as XIcon, Zap } from "lucide-react";
 import { MARKETS, explorer } from "../config.js";
 import { quotePremium } from "../pricing.js";
 import { buyCover, claimFaucet, friendlyError } from "../chain.js";
@@ -12,6 +12,8 @@ import { PriceChart } from "./PriceChart.jsx";
 import { Mark } from "./Mark.jsx";
 import { coverState } from "./Panels.jsx";
 import { Tick } from "./motion.jsx";
+import { Sheet } from "./Sheet.jsx";
+import { useToast } from "../toast.jsx";
 
 const DURATIONS = [
   { label: "15m", long: "15 minutes", s: 900 },
@@ -38,6 +40,9 @@ export function CoverBuilder({ state, onBought }) {
   const [busy, setBusy] = useState(null);
   const [notice, setNotice] = useState(null);
   const [importOpen, setImportOpen] = useState(false);
+  const [imported, setImported] = useState(null);
+  const [review, setReview] = useState(false);
+  const toast = useToast();
 
   const market = protocol?.markets?.find((m) => m.symbol === symbol) ?? MARKETS.find((m) => m.symbol === symbol);
   const live = prices[symbol];
@@ -95,6 +100,14 @@ export function CoverBuilder({ state, onBought }) {
     });
   }, [live, triggerNum, payoutNum, direction, dur, volBps, config.spreadBps, config.minPremiumBps]);
 
+  const endsAt = Math.floor(Date.now() / 1000) + dur;
+  const durLong = DURATIONS.find((d) => d.s === dur)?.long ?? fmtDuration(dur);
+  const signedDist = spot && triggerNum > 0 ? (triggerNum / spot - 1) * 100 : null;
+  const atFloor = quote && !quote.error && quote.premium <= Math.ceil(Math.round(payoutNum * USDC) * (config.minPremiumBps / 10_000)) + 1;
+  const offLiq =
+    imported && imported.symbol === symbol && imported.side === side && triggerNum > 0 && Math.abs(triggerNum / imported.liquidation - 1) > 0.005
+      ? imported
+      : null;
   const realised = useMemo(() => realisedVol(dayCandles.map((c) => c.close), 900), [dayCandles]);
   const series = useMemo(() => {
     const lastCandle = candles.at(-1)?.t ?? 0;
@@ -120,10 +133,13 @@ export function CoverBuilder({ state, onBought }) {
     setBusy("gas");
     setNotice(null);
     try {
-      const r = await fetch("/api/airdrop", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ address: wallet.publicKey.toBase58() }) });
-      const body = await r.json().catch(() => ({}));
-      if (!r.ok) throw new Error(body.error || "Top-up failed.");
-      setNotice({ ok: true, text: "Devnet SOL for fees added. Next: get test USDC.", sig: body.signature });
+      const r = await toast.track("Topping up devnet SOL", async () => {
+        const res = await fetch("/api/airdrop", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ address: wallet.publicKey.toBase58() }) });
+        const b = await res.json().catch(() => ({}));
+        if (!res.ok) throw Object.assign(new Error(b.error || "Top-up failed."), { friendly: b.error || "Top-up failed." });
+        return b;
+      }, { title: "Devnet SOL added", body: "Enough for fees. Next: get test USDC." });
+      setNotice({ ok: true, text: "Devnet SOL for fees added. Next: get test USDC.", sig: r.signature });
       refresh();
     } catch (e) {
       setNotice({ ok: false, text: `${e.message} You can also get devnet SOL at faucet.solana.com.` });
@@ -136,7 +152,14 @@ export function CoverBuilder({ state, onBought }) {
     setBusy("faucet");
     setNotice(null);
     try {
-      const sig = await claimFaucet(connection, wallet);
+      const sig = await toast.track("Minting test USDC", async () => {
+        try {
+          return await claimFaucet(connection, wallet);
+        } catch (e) {
+          e.friendly = friendlyError(e);
+          throw e;
+        }
+      }, { title: "1,000 test USDC added", body: "You're ready to buy cover." });
       setNotice({ ok: true, text: "1,000 test USDC added to your wallet.", sig });
       refresh();
     } catch (e) {
@@ -148,18 +171,26 @@ export function CoverBuilder({ state, onBought }) {
 
   async function buy() {
     if (!wallet.publicKey) return setVisible(true);
+    setReview(false);
     setBusy("buy");
     setNotice(null);
     try {
       const scale = 10 ** -live.expo;
-      const { signature } = await buyCover(connection, wallet, {
+      const { signature } = await toast.track(`Buying ${symbol} cover`, async () => {
+        try {
+          return await buyCover(connection, wallet, {
         market,
         direction,
         barrier: Math.round(triggerNum * scale),
         expiry: Math.floor(Date.now() / 1000) + dur,
         payout: payoutBase,
         maxPremium: Math.ceil(quote.premium * 1.05) + 10_000,
-      });
+          });
+        } catch (e) {
+          e.friendly = friendlyError(e);
+          throw e;
+        }
+      }, { title: "Cover bought", body: `Pays ${usd(payoutNum)} if ${symbol} reaches ${fmtPrice(triggerNum)}. Starts at the next Pyth update.` });
       setNotice({ ok: true, kind: "bought", symbol, side, trigger: triggerNum, payout: payoutNum, premium: quote.premium / USDC, ends: Math.floor(Date.now() / 1000) + dur, text: `Covered. If ${symbol} touches ${fmtPrice(triggerNum)} in the next ${DURATIONS.find((d) => d.s === dur)?.long ?? fmtDuration(dur)}, ${usd(payoutNum)} is paid to your wallet automatically.`, sig: signature });
       refresh();
       onBought?.();
@@ -215,6 +246,7 @@ export function CoverBuilder({ state, onBought }) {
             direction={direction}
             symbol={symbol}
             rangeLabel={range === "1h" ? "1h ago" : "24h ago"}
+            onBarrierChange={(p) => setTrigger(String(roundPrice(p)))}
             covers={(state.myCovers ?? []).filter((c) => c.status === 0 && protocol?.markets?.find((m) => m.symbol === symbol)?.address.equals(c.market)).map((c) => c.barrier * 10 ** c.expo)}
           />
         </div>
@@ -262,6 +294,7 @@ export function CoverBuilder({ state, onBought }) {
               setSide(p.side);
               setTrigger(String(roundPrice(p.liquidation)));
               setPayout(String(Math.max(1, Math.round(p.margin))));
+              setImported({ symbol: p.symbol, side: p.side, liquidation: p.liquidation, margin: p.margin });
               setImportOpen(false);
             }}
           />
@@ -273,7 +306,10 @@ export function CoverBuilder({ state, onBought }) {
         </div>
 
         <label className="grid gap-1.5">
-          <span className="label">Trigger price (your liquidation)</span>
+          <span className="flex items-baseline justify-between gap-2">
+            <span className="label">Trigger price (your liquidation)</span>
+            <span className="text-[11px] text-faint">or drag the red wire on the chart</span>
+          </span>
           <input className="field" inputMode="decimal" value={trigger} onChange={(e) => setTrigger(e.target.value.replace(/[^0-9.]/g, ""))} aria-describedby="trigger-help" />
           <span id="trigger-help" className="flex flex-wrap gap-1.5">
             {[0.05, 0.1, 0.12, 0.2].map((d) => (
@@ -304,28 +340,42 @@ export function CoverBuilder({ state, onBought }) {
         <div className="rounded-xl border border-line bg-sunken p-3.5" aria-live="polite">
           {quote && !quote.error ? (
             <>
-              <div className="flex items-baseline justify-between gap-2">
-                <span className="text-[13px] text-muted">You pay</span>
+              <p className="text-[14px] leading-relaxed" data-testid="terms">
+                Pays <strong className="font-semibold text-fg">{usd(payoutNum)}</strong> only if {symbol}{" "}
+                {side === "long" ? "falls" : "rises"} to <span className="font-mono text-fg">{fmtPrice(triggerNum)}</span>{" "}
+                <span className="font-mono text-muted">({signedDist > 0 ? "+" : ""}{signedDist?.toFixed(1)}%)</span> before{" "}
+                <span className="text-fg">{when(endsAt)}</span>.
+              </p>
+              <div className="mt-3 flex items-baseline justify-between gap-2 border-t border-line pt-3">
+                <span className="text-[13px] text-muted">Premium</span>
                 <span className="font-mono text-2xl font-semibold tabular" data-testid="premium">
                   {usd(quote.premium / USDC)}
                 </span>
               </div>
-              <div className="mt-1 flex items-baseline justify-between gap-2 text-[13px]">
-                <span className="text-muted">to receive</span>
-                <span className="font-mono tabular">{usd(payoutNum)}</span>
-              </div>
-              <div className="mt-1 flex items-baseline justify-between gap-2 text-[13px]">
-                <span className="text-muted">Chance of a touch (model)</span>
+              <div className="mt-1.5 flex items-baseline justify-between gap-2 text-[13px]">
+                <span className="text-muted">Chance the price gets there (model)</span>
                 <span className="font-mono tabular">{quote.probability < 0.0001 ? "<0.01%" : pct(quote.probability, quote.probability < 0.01 ? 2 : 1)}</span>
               </div>
               <div className="meter mt-2" role="img" aria-label={`Touch chance ${pct(quote.probability, 1)}`}>
                 <span style={{ width: `${Math.max(2, Math.min(100, quote.probability * 100))}%`, background: quote.probability > 0.5 ? "var(--color-wire)" : quote.probability > 0.15 ? "var(--color-amber)" : "var(--color-safe)" }} />
               </div>
-              <p className="mt-2.5 border-t border-line pt-2.5 text-[13px] leading-relaxed text-muted">
-                If {symbol} {side === "long" ? "falls to" : "rises to"} <span className="font-mono text-fg">{fmtPrice(triggerNum)}</span> before{" "}
-                <span className="text-fg">{when(Math.floor(Date.now() / 1000) + dur)}</span>, the cover pays{" "}
-                <span className="text-fg">{usd(payoutNum)}</span> to your wallet. Cover starts at the next Pyth update (usually within a minute); anyone can trigger it with the Pyth price on Solana.
-              </p>
+              {atFloor && (
+                <div className="callout callout-warn mt-3" role="note">
+                  <AlertTriangle size={15} className="mt-0.5 shrink-0 text-amber" aria-hidden />
+                  <span>
+                    <strong className="font-semibold">Minimum premium: a long shot.</strong> A move to {fmtPrice(triggerNum)} within {durLong} is very unlikely, so this cover will almost certainly expire unused. Move the trigger closer to your real liquidation or cover for longer.
+                  </span>
+                </div>
+              )}
+              {offLiq && (
+                <div className="callout callout-warn mt-3" role="note">
+                  <AlertTriangle size={15} className="mt-0.5 shrink-0 text-amber" aria-hidden />
+                  <span>
+                    Your imported liquidation is <span className="font-mono">{fmtPrice(offLiq.liquidation)}</span>. This cover pays at {fmtPrice(triggerNum)}, not at your liquidation.{" "}
+                    <button className="underline underline-offset-4" onClick={() => setTrigger(String(roundPrice(offLiq.liquidation)))}>Use my liquidation price</button>
+                  </span>
+                </div>
+              )}
             </>
           ) : (
             <p className="text-[13px] text-muted">{quote?.error ?? "Set a trigger and payout to see your premium."}</p>
@@ -355,9 +405,9 @@ export function CoverBuilder({ state, onBought }) {
             {busy === "faucet" ? <Loader2 className="animate-spin" size={18} aria-hidden /> : <Zap size={18} aria-hidden />} Get 1,000 test USDC
           </button>
         ) : (
-          <button className="btn-primary" onClick={buy} disabled={busy !== null || !!blocker} data-testid="buy">
+          <button className="btn-primary" onClick={() => setReview(true)} disabled={busy !== null || !!blocker} data-testid="buy">
             {busy === "buy" ? <Loader2 className="animate-spin" size={18} aria-hidden /> : <ShieldCheck size={18} aria-hidden />}
-            {blocker && blocker !== "Loading…" ? blocker : quote?.premium ? `Buy cover for ${usd(quote.premium / USDC)}` : "Buy cover"}
+            {blocker && blocker !== "Loading…" ? blocker : quote?.premium ? `Review cover · ${usd(quote.premium / USDC)}` : "Review cover"}
           </button>
         )}
         {notice?.kind === "bought" ? (
@@ -374,7 +424,7 @@ export function CoverBuilder({ state, onBought }) {
               Starts at the next Pyth update, usually within a minute. If {notice.symbol} {notice.side === "long" ? "falls" : "rises"} to the trigger, {usd(notice.payout)} is paid to your wallet automatically.
             </p>
             <div className="mt-2 flex gap-4 text-[12px]">
-              <a className="text-fg underline underline-offset-4" href="#views">See it in My covers</a>
+              <a className="text-fg underline underline-offset-4" href="#/portfolio">See it in your portfolio</a>
               <a className="text-muted underline underline-offset-4" href={explorer("tx", notice.sig)} target="_blank" rel="noreferrer">View transaction</a>
             </div>
           </div>
@@ -389,6 +439,43 @@ export function CoverBuilder({ state, onBought }) {
           </p>
         )}
       </div>
+      <Sheet open={review && !!quote && !quote.error} onClose={() => setReview(false)} title="Review cover" labelledBy="review-title">
+        {quote && !quote.error && (
+          <div className="mt-4 grid gap-4" data-testid="review">
+            <p className="text-[15px] leading-relaxed">
+              You pay <strong className="font-semibold">{usd(quote.premium / USDC)}</strong>. Tripwire pays you{" "}
+              <strong className="font-semibold text-safe">{usd(payoutNum)}</strong> if {symbol} {side === "long" ? "falls" : "rises"} to{" "}
+              <span className="font-mono">{fmtPrice(triggerNum)}</span> before {when(endsAt)}.
+            </p>
+            <dl className="grid grid-cols-2 gap-3 rounded-xl border border-line bg-sunken p-3.5 text-[13px]">
+              <div><dt className="text-faint">Market</dt><dd className="mt-0.5">{symbol} · {side === "long" ? "protects a long" : "protects a short"}</dd></div>
+              <div><dt className="text-faint">Trigger</dt><dd className="mt-0.5 font-mono">{fmtPrice(triggerNum)} ({signedDist > 0 ? "+" : ""}{signedDist?.toFixed(1)}%)</dd></div>
+              <div><dt className="text-faint">Cover length</dt><dd className="mt-0.5">{durLong}</dd></div>
+              <div><dt className="text-faint">Chance of a touch</dt><dd className="mt-0.5 font-mono">{quote.probability < 0.0001 ? "<0.01%" : pct(quote.probability, 1)}</dd></div>
+              <div><dt className="text-faint">Premium</dt><dd className="mt-0.5 font-mono">{usd(quote.premium / USDC)}</dd></div>
+              <div><dt className="text-faint">Payout</dt><dd className="mt-0.5 font-mono text-safe">{usd(payoutNum)}</dd></div>
+            </dl>
+            <div className="grid gap-2 text-[13px]">
+              <p className="flex gap-2"><Check size={15} className="mt-0.5 shrink-0 text-safe" aria-hidden /> Pays automatically when Pyth's price on Solana reaches the trigger, after the cover starts (the next Pyth update, usually within a minute).</p>
+              <p className="flex gap-2"><XIcon size={15} className="mt-0.5 shrink-0 text-wire" aria-hidden /> Does not pay if the price never reaches {fmtPrice(triggerNum)} before {when(endsAt)}, even if your exchange liquidates you at a different price.</p>
+              <p className="flex gap-2"><XIcon size={15} className="mt-0.5 shrink-0 text-wire" aria-hidden /> If the first Pyth update already shows the price past the trigger, the cover is cancelled and your premium refunded.</p>
+            </div>
+            {(atFloor || offLiq) && (
+              <div className="callout callout-warn" role="note">
+                <AlertTriangle size={15} className="mt-0.5 shrink-0 text-amber" aria-hidden />
+                <span>{atFloor ? "Long shot: this cover will very likely expire unused." : `This trigger is not your imported liquidation (${fmtPrice(offLiq.liquidation)}).`}</span>
+              </div>
+            )}
+            <div className="grid grid-cols-[1fr_1.4fr] gap-2">
+              <button className="btn-ghost h-12 text-[14px]" onClick={() => setReview(false)}>Back</button>
+              <button className="btn-primary" onClick={buy} data-testid="confirm-buy">
+                <ShieldCheck size={18} aria-hidden /> Confirm and sign
+              </button>
+            </div>
+            <p className="text-center text-[11px] text-faint">Devnet · test USDC · your wallet will ask you to sign one transaction.</p>
+          </div>
+        )}
+      </Sheet>
     </section>
   );
 }

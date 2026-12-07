@@ -1,8 +1,12 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { price as fmtPrice } from "../format.js";
 
-/** 24h price path with the tripwire drawn across it and the payout zone shaded. */
-export function PriceChart({ candles, live, barrier, direction, symbol, rangeLabel = "24h ago", covers = [] }) {
+/**
+ * Price path with the tripwire drawn across it. The tripwire is draggable
+ * (pointer or keyboard) when onBarrierChange is given; hovering shows a
+ * crosshair with price and time.
+ */
+export function PriceChart({ candles, live, barrier, direction, symbol, rangeLabel = "24h ago", covers = [], onBarrierChange }) {
   const points = useMemo(() => {
     const pts = candles.map((c) => ({ t: c.t, v: c.close }));
     if (live) pts.push({ t: Date.now(), v: live });
@@ -10,7 +14,10 @@ export function PriceChart({ candles, live, barrier, direction, symbol, rangeLab
   }, [candles, live]);
   // Drawn in real pixels (measured width), so labels stay readable on phones.
   const box = useRef(null);
+  const svg = useRef(null);
   const [W, setW] = useState(640);
+  const [hover, setHover] = useState(null);
+  const [drag, setDrag] = useState(null); // frozen { lo, hi } while dragging
   useEffect(() => {
     const el = box.current;
     if (!el) return;
@@ -18,79 +25,199 @@ export function PriceChart({ candles, live, barrier, direction, symbol, rangeLab
     ro.observe(el);
     return () => ro.disconnect();
   }, [points.length < 2]); // eslint-disable-line react-hooks/exhaustive-deps
-  const H = Math.round(Math.min(300, Math.max(200, W * 0.42)));
-  const pad = { l: 4, r: 70, t: 14, b: 22 };
+  const H = Math.round(Math.min(320, Math.max(220, W * 0.44)));
+  const pad = { l: 4, r: 74, t: 16, b: 24 };
 
   if (points.length < 2) {
     return (
       <div ref={box} className="w-full">
-        <div className="grid h-[240px] place-items-center rounded-xl border border-dashed border-line text-sm text-faint">
-          Loading {symbol} price history…
-        </div>
+        <div className="skeleton h-[240px] rounded-xl" aria-label={`Loading ${symbol} price history`} role="status" />
       </div>
     );
   }
   const values = points.map((p) => p.v);
   const hasBarrier = Number.isFinite(barrier) && barrier > 0;
-  let lo = Math.min(...values, hasBarrier ? barrier : Infinity);
-  let hi = Math.max(...values, hasBarrier ? barrier : -Infinity);
-  const span = hi - lo || hi * 0.01;
-  lo -= span * 0.12;
-  hi += span * 0.12;
+  let lo, hi;
+  if (drag) ({ lo, hi } = drag);
+  else {
+    lo = Math.min(...values, hasBarrier ? barrier : Infinity);
+    hi = Math.max(...values, hasBarrier ? barrier : -Infinity);
+    const span0 = hi - lo || hi * 0.01;
+    lo -= span0 * 0.14;
+    hi += span0 * 0.14;
+  }
+  const span = hi - lo;
   const t0 = points[0].t;
   const t1 = points.at(-1).t;
-  const x = (t) => pad.l + ((t - t0) / (t1 - t0 || 1)) * (W - pad.l - pad.r);
+  const innerW = W - pad.l - pad.r;
+  const x = (t) => pad.l + ((t - t0) / (t1 - t0 || 1)) * innerW;
   const y = (v) => pad.t + (1 - (v - lo) / (hi - lo)) * (H - pad.t - pad.b);
+  const yToPrice = (py) => lo + (1 - (py - pad.t) / (H - pad.t - pad.b)) * (hi - lo);
   const path = points.map((p, i) => `${i ? "L" : "M"}${x(p.t).toFixed(1)},${y(p.v).toFixed(1)}`).join(" ");
+  const area = `${path} L${x(t1).toFixed(1)},${H - pad.b} L${x(t0).toFixed(1)},${H - pad.b} Z`;
   const last = points.at(-1);
   const by = hasBarrier ? y(barrier) : null;
   const zone = hasBarrier ? (direction === 0 ? { y: by, h: H - pad.b - by } : { y: pad.t, h: by - pad.t }) : null;
-  const ticks = [hi - span * 0.12, (hi + lo) / 2, lo + span * 0.12];
+  const grid = [0.15, 0.5, 0.85].map((k) => hi - span * k);
+  const editable = !!onBarrierChange && hasBarrier && live;
+
+  const clampBarrier = (p) => {
+    const min = direction === 0 ? live * 0.5 : live * 1.01;
+    const max = direction === 0 ? live * 0.99 : live * 1.5;
+    return Math.min(max, Math.max(min, p));
+  };
+  const localY = (e) => {
+    const r = svg.current.getBoundingClientRect();
+    return ((e.clientY - r.top) / r.height) * H;
+  };
+  const localX = (e) => {
+    const r = svg.current.getBoundingClientRect();
+    return ((e.clientX - r.left) / r.width) * W;
+  };
+  const startDrag = (e) => {
+    if (!editable) return;
+    e.preventDefault();
+    e.currentTarget.setPointerCapture?.(e.pointerId);
+    // Freeze the scale while dragging, with room to drag past the path.
+    const extra = span * 0.6;
+    setDrag({ lo: lo - (direction === 0 ? extra : 0), hi: hi + (direction === 1 ? extra : 0) });
+    setHover(null);
+  };
+  const onMove = (e) => {
+    if (drag) {
+      onBarrierChange(clampBarrier(yToPrice(localY(e))));
+      return;
+    }
+    const px = localX(e);
+    if (px < pad.l || px > W - pad.r) return setHover(null);
+    const t = t0 + ((px - pad.l) / innerW) * (t1 - t0);
+    let best = points[0];
+    for (const p of points) if (Math.abs(p.t - t) < Math.abs(best.t - t)) best = p;
+    setHover(best);
+  };
+  const endDrag = () => setDrag(null);
+  const onKey = (e) => {
+    if (!editable) return;
+    const step = live * (e.shiftKey ? 0.01 : 0.0025);
+    const delta = { ArrowUp: step, ArrowRight: step, ArrowDown: -step, ArrowLeft: -step }[e.key];
+    if (delta === undefined) return;
+    e.preventDefault();
+    onBarrierChange(clampBarrier(barrier + delta));
+  };
+  const dist = hasBarrier && live ? (barrier / live - 1) * 100 : null;
 
   return (
-    <div ref={box} className="w-full">
-    <svg viewBox={`0 0 ${W} ${H}`} width={W} height={H} className="block h-auto w-full" role="img" aria-label={`${symbol} price, ${rangeLabel} to now${hasBarrier ? ` with the trigger at ${fmtPrice(barrier)}` : ""}`}>
-      <defs>
-        <linearGradient id="line-fade" x1="0" x2="1">
-          <stop offset="0" stopColor="#eceef1" stopOpacity="0.35" />
-          <stop offset="1" stopColor="#eceef1" stopOpacity="1" />
-        </linearGradient>
-        <pattern id="hatch" width="8" height="8" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
-          <line x1="0" y1="0" x2="0" y2="8" stroke="#ff5a36" strokeOpacity="0.18" strokeWidth="3" />
-        </pattern>
-      </defs>
-      {ticks.map((v) => (
-        <g key={v}>
-          <line x1={pad.l} x2={W - pad.r} y1={y(v)} y2={y(v)} stroke="rgb(255 255 255 / 0.05)" />
-          <text x={W - pad.r + 8} y={y(v) + 4} fill="#878d97" fontSize="11" fontFamily="var(--font-mono)">
-            {fmtPrice(v)}
-          </text>
-        </g>
-      ))}
-      {covers
-        .filter((c) => c > lo && c < hi)
-        .map((c, i) => (
-          <g key={i}>
-            <line x1={pad.l} x2={W - pad.r} y1={y(c)} y2={y(c)} stroke="#f4b860" strokeOpacity="0.55" strokeWidth="1" strokeDasharray="2 4" />
-            <text x={pad.l + 4} y={y(c) - 4} fill="#f4b860" fillOpacity="0.85" fontSize="10" fontFamily="var(--font-mono)">your cover {fmtPrice(c)}</text>
+    <div ref={box} className={`relative w-full select-none ${drag ? "cursor-grabbing" : ""}`}>
+      <svg
+        ref={svg}
+        viewBox={`0 0 ${W} ${H}`}
+        width={W}
+        height={H}
+        className="block h-auto w-full touch-pan-y"
+        role="group"
+        aria-label={`${symbol} price, ${rangeLabel} to now${hasBarrier ? `, trigger at ${fmtPrice(barrier)}` : ""}`}
+        onPointerMove={onMove}
+        onPointerUp={endDrag}
+        onPointerCancel={endDrag}
+        onPointerLeave={() => !drag && setHover(null)}
+      >
+        <defs>
+          <linearGradient id="pc-line" x1="0" x2="1">
+            <stop offset="0" stopColor="#eceef1" stopOpacity="0.4" />
+            <stop offset="1" stopColor="#eceef1" stopOpacity="1" />
+          </linearGradient>
+          <linearGradient id="pc-area" x1="0" x2="0" y1="0" y2="1">
+            <stop offset="0" stopColor="#eceef1" stopOpacity="0.09" />
+            <stop offset="1" stopColor="#eceef1" stopOpacity="0" />
+          </linearGradient>
+          <pattern id="pc-hatch" width="8" height="8" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+            <line x1="0" y1="0" x2="0" y2="8" stroke="#ff5a36" strokeOpacity="0.16" strokeWidth="3" />
+          </pattern>
+          <filter id="pc-glow" filterUnits="userSpaceOnUse" x="0" y="0" width={W} height={H}>
+            <feGaussianBlur stdDeviation="3" result="b" />
+            <feMerge>
+              <feMergeNode in="b" />
+              <feMergeNode in="SourceGraphic" />
+            </feMerge>
+          </filter>
+        </defs>
+        {grid.map((v) => (
+          <g key={v}>
+            <line x1={pad.l} x2={W - pad.r} y1={y(v)} y2={y(v)} stroke="rgb(255 255 255 / 0.05)" />
+            <text x={W - pad.r + 10} y={y(v) + 4} fill="#878d97" fontSize="11" fontFamily="var(--font-mono)">
+              {fmtPrice(v)}
+            </text>
           </g>
         ))}
-      {zone && zone.h > 0 && <rect x={pad.l} y={zone.y} width={W - pad.l - pad.r} height={zone.h} fill="url(#hatch)" />}
-      <path d={path} fill="none" stroke="url(#line-fade)" strokeWidth="2" strokeLinejoin="round" strokeLinecap="round" />
-      {hasBarrier && (
-        <g>
-          <line x1={pad.l} x2={W - pad.r} y1={by} y2={by} stroke="#ff5a36" strokeWidth="2" strokeDasharray="6 5" className="wire-pulse" />
-          <rect x={W - pad.r + 4} y={by - 11} width={pad.r - 6} height={22} rx="6" fill="#ff5a36" />
-          <text x={W - pad.r + 4 + (pad.r - 6) / 2} y={by + 4} fill="#fff" fontSize="11" fontWeight="600" textAnchor="middle" fontFamily="var(--font-mono)">
-            {fmtPrice(barrier)}
-          </text>
-        </g>
+        {zone && zone.h > 0 && <rect x={pad.l} y={zone.y} width={innerW} height={zone.h} fill="url(#pc-hatch)" />}
+        <path d={area} fill="url(#pc-area)" />
+        <path d={path} fill="none" stroke="url(#pc-line)" strokeWidth="2" strokeLinejoin="round" strokeLinecap="round" />
+        {covers
+          .filter((c) => c > lo && c < hi)
+          .map((c, i) => (
+            <g key={i}>
+              <line x1={pad.l} x2={W - pad.r} y1={y(c)} y2={y(c)} stroke="#f4b860" strokeOpacity="0.55" strokeWidth="1" strokeDasharray="2 4" />
+              <text x={pad.l + 4} y={y(c) - 5} fill="#f4b860" fillOpacity="0.9" fontSize="10" fontFamily="var(--font-mono)">
+                your cover {fmtPrice(c)}
+              </text>
+            </g>
+          ))}
+        <circle cx={x(last.t)} cy={y(last.v)} r="10" fill="#eceef1" opacity="0.12" className="live-ping" />
+        <circle cx={x(last.t)} cy={y(last.v)} r="4" fill="#eceef1" />
+        {hover && !drag && (
+          <g pointerEvents="none">
+            <line x1={x(hover.t)} x2={x(hover.t)} y1={pad.t} y2={H - pad.b} stroke="rgb(255 255 255 / 0.18)" />
+            <circle cx={x(hover.t)} cy={y(hover.v)} r="4" fill="#0e1013" stroke="#eceef1" strokeWidth="2" />
+          </g>
+        )}
+        {hasBarrier && (
+          <g
+            role={editable ? "slider" : undefined}
+            tabIndex={editable ? 0 : undefined}
+            aria-label={editable ? "Trigger price. Drag, or use the arrow keys (Shift for bigger steps)." : undefined}
+            aria-valuenow={editable ? Number(barrier.toFixed(4)) : undefined}
+            aria-valuetext={editable ? `${fmtPrice(barrier)}, ${Math.abs(dist).toFixed(1)}% ${dist < 0 ? "below" : "above"} the price` : undefined}
+            onKeyDown={onKey}
+            onPointerDown={startDrag}
+            className={editable ? "wire-handle" : undefined}
+            style={{ cursor: editable ? (drag ? "grabbing" : "ns-resize") : "default" }}
+          >
+            {editable && <rect x={pad.l} y={by - 14} width={W - pad.l} height={28} fill="transparent" />}
+            <line x1={pad.l} x2={W - pad.r} y1={by} y2={by} stroke="#ff5a36" strokeWidth={drag ? 3 : 2} strokeDasharray="7 5" filter="url(#pc-glow)" className={drag ? "" : "wire-pulse"} />
+            <rect x={W - pad.r + 4} y={by - 13} width={pad.r - 6} height={26} rx="7" fill="#ff5a36" />
+            <text x={W - pad.r + 4 + (pad.r - 6) / 2} y={by + 4} fill="#1a0703" fontSize="11.5" fontWeight="700" textAnchor="middle" fontFamily="var(--font-mono)">
+              {fmtPrice(barrier)}
+            </text>
+            {editable && (
+              <g transform={`translate(${W - pad.r - 22}, ${by})`}>
+                <circle r="11" fill="#ff5a36" />
+                <path d="M-4 -2 L0 -6 L4 -2 M-4 2 L0 6 L4 2" fill="none" stroke="#1a0703" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
+              </g>
+            )}
+          </g>
+        )}
+        <text x={pad.l} y={H - 6} fill="#878d97" fontSize="11">
+          {rangeLabel}
+        </text>
+        <text x={W - pad.r} y={H - 6} fill="#878d97" fontSize="11" textAnchor="end">
+          now
+        </text>
+      </svg>
+      {hover && !drag && (
+        <div
+          className="pointer-events-none absolute top-2 rounded-lg border border-line-strong bg-canvas/90 px-2.5 py-1.5 text-[12px] backdrop-blur"
+          style={{ left: `clamp(8px, ${(x(hover.t) / W) * 100}% - 60px, calc(100% - 150px))` }}
+        >
+          <div className="font-mono text-fg tabular">{fmtPrice(hover.v)}</div>
+          <div className="text-faint">{new Date(hover.t).toLocaleString("en-US", { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" })}</div>
+        </div>
       )}
-      <circle cx={x(last.t)} cy={y(last.v)} r="9" fill="#eceef1" opacity="0.12" />
-      <circle cx={x(last.t)} cy={y(last.v)} r="4" fill="#eceef1" />
-      <text x={pad.l} y={H - 6} fill="#878d97" fontSize="11">{rangeLabel}</text>
-      <text x={W - pad.r} y={H - 6} fill="#878d97" fontSize="11" textAnchor="end">now</text>
-    </svg>
+      {drag && hasBarrier && (
+        <div className="pointer-events-none absolute left-3 top-2 rounded-lg border border-wire/40 bg-canvas/90 px-2.5 py-1.5 font-mono text-[12px] text-wire backdrop-blur">
+          {fmtPrice(barrier)} · {dist > 0 ? "+" : ""}
+          {dist.toFixed(2)}%
+        </div>
+      )}
     </div>
   );
 }

@@ -52,14 +52,19 @@ export function MyCovers({ state }) {
   if (!wallet.publicKey)
     return (
       <Empty>
-        <button className="btn-ghost" onClick={() => setVisible(true)}>Connect wallet</button> to see your covers.
+        <button className="btn-ghost" onClick={() => setVisible(true)}>Connect wallet</button> to see your covers and payouts.
       </Empty>
     );
   if (!myCovers.length)
     return (
-      <Empty>
-        <Mark size={22} /> No covers yet. Insure a position above; it shows up here.
-      </Empty>
+      <div className="card grid place-items-center gap-3 px-6 py-14 text-center">
+        <Mark size={44} />
+        <h2 className="display text-[30px]">No covers <em>yet</em></h2>
+        <p className="max-w-md text-[14px] leading-relaxed text-muted">
+          Set a tripwire at your liquidation price. Each cover you buy shows up here with a live gauge of how close the price is to it.
+        </p>
+        <a href="#/" className="btn-primary mt-2 h-11 w-auto px-5">Insure a position</a>
+      </div>
     );
 
   async function act(cover, kind, market) {
@@ -131,11 +136,21 @@ export function MyCovers({ state }) {
                   <dd className="font-mono tabular">{c.status === 0 ? (now < c.expiry ? duration(c.expiry - now) : when(c.expiry)) : when(c.settledTime)}</dd>
                 </div>
               </dl>
-              {s.key === "active" && s.distance !== null && (
-                <p className="mt-2 text-[12px] text-muted">
-                  {market?.symbol} is {pct(s.distance, 2)} from the trigger.
-                </p>
-              )}
+              {s.key === "active" && s.distance !== null && (() => {
+                const start = Math.abs((c.barrier * scale) / (c.spotAtOpen * scale) - 1);
+                const progress = start > 0 ? Math.min(1, Math.max(0, 1 - s.distance / start)) : 0;
+                return (
+                  <div className="mt-3">
+                    <div className="flex justify-between text-[12px]">
+                      <span className="text-muted">Price travel toward the trigger</span>
+                      <span className="font-mono text-fg">{pct(s.distance, 2)} to go</span>
+                    </div>
+                    <div className="meter mt-1.5" role="img" aria-label={`${Math.round(progress * 100)}% of the way to the trigger`}>
+                      <span style={{ width: `${Math.max(2, progress * 100)}%`, background: progress > 0.7 ? "var(--color-wire)" : progress > 0.4 ? "var(--color-amber)" : "var(--color-sky)" }} />
+                    </div>
+                  </div>
+                );
+              })()}
               {c.status === 1 && (
                 <p className="mt-2 text-[12px] text-safe">
                   Touched at {fmtPrice(c.settledPrice * scale)} (Pyth, {when(c.settledTime)}).

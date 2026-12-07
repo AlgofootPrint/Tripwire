@@ -36,7 +36,12 @@ export class DemoWalletAdapter extends BaseSignerWalletAdapter {
     return this._connecting;
   }
   get readyState() {
-    return typeof window === "undefined" ? WalletReadyState.Unsupported : WalletReadyState.Loadable;
+    if (typeof window === "undefined") return WalletReadyState.Unsupported;
+    // Once created, behave like an installed wallet so it reconnects on reload.
+    try {
+      if (localStorage.getItem(KEY)) return WalletReadyState.Installed;
+    } catch {}
+    return WalletReadyState.Loadable;
   }
   async connect() {
     this._connecting = true;
