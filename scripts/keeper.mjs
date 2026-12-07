@@ -9,7 +9,18 @@ import { homedir } from "node:os";
 import { existsSync } from "node:fs";
 import { BN } from "@coral-xyz/anchor";
 import { TOKEN_PROGRAM_ID } from "@solana/spl-token";
-import { CONFIG, MARKETS, VAULT, connect, idl, loadKeypair, log, marketPda, symbolBytes } from "./lib.mjs";
+import { CONFIG, MARKETS, VAULT, annotate, connect, idl, loadKeypair, log, marketPda, symbolBytes } from "./lib.mjs";
+
+process.on("uncaughtException", (e) => {
+  annotate("error", `keeper crashed: ${e.message}`);
+  console.error(e);
+  process.exit(1);
+});
+process.on("unhandledRejection", (e) => {
+  annotate("error", `keeper crashed: ${e?.message ?? e}`);
+  console.error(e);
+  process.exit(1);
+});
 
 const TRIGGER_GRACE = 600;
 const minutesArg = process.argv.indexOf("--minutes");
@@ -133,7 +144,17 @@ async function updateVol() {
 }
 
 log("keeper", keeper.publicKey.toBase58(), "admin", admin?.publicKey.toBase58() ?? "none");
-await loadCovers();
+for (let attempt = 1; ; attempt++) {
+  try {
+    await loadCovers();
+    break;
+  } catch (e) {
+    log("startup read failed, retrying", attempt, e.message.split(String.fromCharCode(10))[0]);
+    if (attempt >= 12) throw e;
+    await new Promise((r) => setTimeout(r, 5000 * attempt));
+  }
+}
+annotate("notice", `keeper started as ${keeper.publicKey.toBase58()}, watching ${covers.length} active covers`);
 log("active covers", covers.length);
 if (!process.argv.includes("--once")) for (const m of MARKETS)
   connection.onAccountChange(m.priceAccount, (info) => {
@@ -176,4 +197,5 @@ while (Date.now() < runUntil) {
   await new Promise((r) => setTimeout(r, 8000));
 }
 log("keeper run finished");
+annotate("notice", "keeper shift finished normally");
 process.exit(0);
