@@ -325,6 +325,14 @@ export function CoverBuilder({ state, onBought }) {
             <span className="whitespace-nowrap text-[11px] text-faint">or drag the wire</span>
           </span>
           <input className="field" inputMode="decimal" value={trigger} onChange={(e) => setTrigger(e.target.value.replace(/[^0-9.]/g, ""))} aria-describedby="trigger-help" />
+          <LiqCalculator
+            spot={spot}
+            side={side}
+            onUse={(liq) => {
+              setTrigger(String(roundPrice(liq)));
+              setImported(null);
+            }}
+          />
           <span id="trigger-help" className="flex flex-wrap gap-1.5">
             {[0.05, 0.1, 0.12, 0.2].map((d) => (
               <button key={d} className="chip h-7 text-[12px]" onClick={() => spot && setTrigger(suggest(spot, side, d))}>
@@ -529,6 +537,63 @@ export function CoverBuilder({ state, onBought }) {
   );
 }
 
+/**
+ * Liquidation estimate from entry and leverage: an isolated position is
+ * liquidated when losses eat the margin down to the maintenance requirement.
+ * long:  entry * (1 - 1/L + m)    short: entry * (1 + 1/L - m)
+ */
+function LiqCalculator({ spot, side, onUse }) {
+  const [open, setOpen] = useState(false);
+  const [entry, setEntry] = useState("");
+  const [lev, setLev] = useState("10");
+  const m = 0.005;
+  const e = Number(entry || (spot ? spot.toFixed(spot >= 1000 ? 0 : 2) : 0));
+  const L = Number(lev);
+  const liq = e > 0 && L >= 1 ? (side === "long" ? e * (1 - 1 / L + m) : e * (1 + 1 / L - m)) : null;
+  const valid = liq && liq > 0 && (side === "long" ? liq < spot : liq > spot);
+  if (!open)
+    return (
+      <button type="button" className="justify-self-start text-[12px] text-sky underline-offset-4 hover:underline" onClick={() => setOpen(true)}>
+        Don't know your liquidation price? Estimate it from your leverage
+      </button>
+    );
+  return (
+    <div className="rounded-xl border border-line bg-sunken p-3 text-[13px]">
+      <div className="grid grid-cols-2 gap-2">
+        <label className="grid gap-1">
+          <span className="text-[11px] text-faint">Entry price</span>
+          <input className="field h-9 text-[13px]" inputMode="decimal" placeholder={spot ? spot.toFixed(2) : ""} value={entry} onChange={(ev) => setEntry(ev.target.value.replace(/[^0-9.]/g, ""))} />
+        </label>
+        <label className="grid gap-1">
+          <span className="text-[11px] text-faint">Leverage</span>
+          <input className="field h-9 text-[13px]" inputMode="decimal" value={lev} onChange={(ev) => setLev(ev.target.value.replace(/[^0-9.]/g, ""))} />
+        </label>
+      </div>
+      <div className="mt-2 flex flex-wrap gap-1">
+        {[2, 5, 10, 20, 50].map((x) => (
+          <button type="button" key={x} className="chip h-7 text-[12px]" aria-pressed={Number(lev) === x} onClick={() => setLev(String(x))}>
+            {x}×
+          </button>
+        ))}
+      </div>
+      <div className="mt-2.5 flex items-center justify-between gap-2">
+        <span>
+          Estimated liquidation:{" "}
+          <span className="font-mono text-fg">{liq ? fmtPrice(liq) : "—"}</span>
+          {liq && spot ? <span className="font-mono text-faint"> ({((liq / spot - 1) * 100).toFixed(1)}%)</span> : null}
+        </span>
+        <button type="button" className="btn-ghost h-8" disabled={!valid} onClick={() => { onUse(liq); setOpen(false); }}>
+          Use it
+        </button>
+      </div>
+      <p className="mt-2 text-[11px] leading-relaxed text-faint">
+        An estimate for an isolated {side} (0.5% maintenance margin). Your exchange shows the exact figure; use that if you have it.
+        {liq && !valid ? " At this leverage the estimate is already past the current price." : ""}
+      </p>
+    </div>
+  );
+}
+
 function ChartToolbar({ range, setRange, mode, setMode, onExpand }) {
   return (
     <div className="mb-1 flex flex-wrap items-center justify-end gap-1">
@@ -566,7 +631,8 @@ function Latest({ covers, protocol, prices }) {
       <div className="eyebrow mb-2">Latest on Tripwire</div>
       <ul className="grid gap-1.5">
         {covers.slice(0, 4).map((c) => (
-          <li key={c.address.toBase58()} className="flex flex-col gap-1 rounded-lg border border-line px-3 py-2 text-[13px] sm:flex-row sm:items-center sm:justify-between sm:gap-3">
+          <li key={c.address.toBase58()}>
+            <a href={`#/cover/${c.address.toBase58()}`} className="flex flex-col gap-1 rounded-lg border border-line px-3 py-2 text-[13px] transition-colors hover:border-line-strong hover:bg-raised sm:flex-row sm:items-center sm:justify-between sm:gap-3">
             <span className="min-w-0">
               <span className={c.direction === 0 ? "text-sky" : "text-amber"}>{c.direction === 0 ? "Long" : "Short"}</span> {sym(c)} · trigger{" "}
               <span className="font-mono">{fmtPrice(c.barrier * 10 ** c.expo)}</span>
@@ -578,6 +644,7 @@ function Latest({ covers, protocol, prices }) {
                 return <span className={`uppercase ${tone[s.key] ?? "text-faint"}`}>{s.label}</span>;
               })()}
             </span>
+            </a>
           </li>
         ))}
       </ul>

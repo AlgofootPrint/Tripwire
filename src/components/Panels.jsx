@@ -179,8 +179,8 @@ export function MyCovers({ state }) {
                   Release collateral
                 </button>
               )}
-              <a className="mt-2 inline-block text-[12px] text-faint underline-offset-4 hover:underline" href={explorer("address", c.address.toBase58())} target="_blank" rel="noreferrer">
-                Cover account {short(c.address)}
+              <a className="mt-3 inline-block text-[12px] text-muted underline-offset-4 hover:text-fg hover:underline" href={`#/cover/${c.address.toBase58()}`}>
+                Details and on-chain timeline →
               </a>
             </li>
           );
@@ -306,7 +306,7 @@ export function Activity({ state }) {
         return (
           <li key={c.address.toBase58()} className="card p-3.5 text-[13px]">
             <div className="flex items-center justify-between gap-2">
-              <a className="font-medium hover:underline" href={explorer("address", c.address.toBase58())} target="_blank" rel="noreferrer">
+              <a className="font-medium hover:underline" href={`#/cover/${c.address.toBase58()}`}>
                 {c.direction === 0 ? "Long" : "Short"} {market?.symbol ?? "?"} · {fmtPrice(c.barrier * 10 ** c.expo)}
               </a>
               <StatusChip s={s} />
@@ -338,7 +338,7 @@ export function Activity({ state }) {
             return (
               <tr key={c.address.toBase58()} className="border-b border-line last:border-0">
                 <td className="px-4 py-2.5">
-                  <a className="hover:underline" href={explorer("address", c.address.toBase58())} target="_blank" rel="noreferrer">
+                  <a className="hover:underline" href={`#/cover/${c.address.toBase58()}`}>
                     {c.direction === 0 ? "Long" : "Short"} {market?.symbol ?? "?"}
                   </a>
                 </td>

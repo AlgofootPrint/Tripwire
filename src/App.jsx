@@ -4,6 +4,7 @@ import { Code2 } from "lucide-react";
 import { useTripwire } from "./useTripwire.js";
 import { CoverBuilder } from "./components/CoverBuilder.jsx";
 import { HeroDemo } from "./components/HeroDemo.jsx";
+import { CoverPage } from "./components/CoverPage.jsx";
 import { Mark } from "./components/Mark.jsx";
 import { Tick, useTween } from "./components/motion.jsx";
 import { Activity, MyCovers, Vault } from "./components/Panels.jsx";
@@ -20,6 +21,7 @@ const PAGES = [
 function useRoute() {
   const read = () => {
     const id = window.location.hash.replace(/^#\/?/, "");
+    if (/^cover\/[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(id)) return id;
     return PAGES.some((p) => p.id === id) ? id : "insure";
   };
   const [route, setRoute] = useState(read);
@@ -40,7 +42,7 @@ export default function App() {
   const { protocol, prices, account } = state;
   const activeMine = state.myCovers.filter((c) => c.status === 0).length;
   useEffect(() => {
-    document.title = route === "insure" ? "Tripwire · Liquidation cover on Solana" : `${PAGES.find((p) => p.id === route).label} · Tripwire`;
+    document.title = route === "insure" ? "Tripwire · Liquidation cover on Solana" : route.startsWith("cover/") ? "Cover · Tripwire" : `${PAGES.find((p) => p.id === route).label} · Tripwire`;
   }, [route]);
 
   return (
@@ -146,6 +148,7 @@ export default function App() {
             <Vault state={state} />
           </Page>
         )}
+        {route.startsWith("cover/") && <CoverPage state={state} address={route.slice(6)} />}
         {route === "market" && (
           <Page eyebrow="Everything on chain" title={<>Live <em>market</em></>} sub="Every cover written on Tripwire, read directly from Solana.">
             <Activity state={state} />
