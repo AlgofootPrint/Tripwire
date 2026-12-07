@@ -5,6 +5,8 @@ import { useTripwire } from "./useTripwire.js";
 import { CoverBuilder } from "./components/CoverBuilder.jsx";
 import { HeroDemo } from "./components/HeroDemo.jsx";
 import { CoverPage } from "./components/CoverPage.jsx";
+import { useAlerts } from "./useAlerts.js";
+import { useToast } from "./toast.jsx";
 import { Mark } from "./components/Mark.jsx";
 import { Tick, useTween } from "./components/motion.jsx";
 import { Activity, MyCovers, Vault } from "./components/Panels.jsx";
@@ -39,6 +41,8 @@ function useRoute() {
 export default function App() {
   const state = useTripwire();
   const route = useRoute();
+  const toast = useToast();
+  const alerts = useAlerts(state, toast);
   const { protocol, prices, account } = state;
   const activeMine = state.myCovers.filter((c) => c.status === 0).length;
   useEffect(() => {
@@ -137,7 +141,7 @@ export default function App() {
         )}
         {route === "portfolio" && (
           <Page eyebrow="Your protection" title={<>Port<em>folio</em></>} sub="Every cover you hold, how close each trigger is, and what has paid out.">
-            <PortfolioSummary state={state} />
+            <PortfolioSummary state={state} alerts={alerts} />
             <div className="mt-4">
               <MyCovers state={state} />
             </div>
@@ -184,7 +188,7 @@ function Page({ eyebrow, title, sub, children }) {
   );
 }
 
-function PortfolioSummary({ state }) {
+function PortfolioSummary({ state, alerts }) {
   const { myCovers, prices, protocol, wallet } = state;
   if (!wallet.publicKey || !myCovers.length) return null;
   const active = myCovers.filter((c) => c.status === 0);
@@ -204,14 +208,25 @@ function PortfolioSummary({ state }) {
     ["Nearest trigger", closest === null ? "—" : `${(closest * 100).toFixed(2)}% away`],
   ];
   return (
-    <dl className="card grid grid-cols-2 gap-4 p-5 sm:grid-cols-5">
-      {stats.map(([k, v]) => (
-        <div key={k}>
-          <dt className="text-[12px] text-faint">{k}</dt>
-          <dd className="mt-1 font-mono text-[18px] tabular">{v}</dd>
-        </div>
-      ))}
-    </dl>
+    <div className="card p-5">
+      <dl className="grid grid-cols-2 gap-4 sm:grid-cols-5">
+        {stats.map(([k, v]) => (
+          <div key={k}>
+            <dt className="text-[12px] text-faint">{k}</dt>
+            <dd className="mt-1 font-mono text-[18px] tabular">{v}</dd>
+          </div>
+        ))}
+      </dl>
+      <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-line pt-4">
+        <span className="text-[13px] text-muted">Get a warning when a price comes within 2% of one of your triggers.</span>
+        <button className="btn-ghost" role="switch" aria-checked={alerts.enabled} onClick={alerts.toggle} data-testid="alerts-toggle">
+          <span className={`inline-block h-4 w-7 rounded-full p-0.5 transition-colors ${alerts.enabled ? "bg-safe" : "bg-line-strong"}`} aria-hidden>
+            <span className={`block size-3 rounded-full bg-canvas transition-transform ${alerts.enabled ? "translate-x-3" : ""}`} />
+          </span>
+          Price alerts {alerts.enabled ? "on" : "off"}
+        </button>
+      </div>
+    </div>
   );
 }
 
@@ -257,6 +272,36 @@ function StepArt({ n }) {
   );
 }
 
+const FAQ = [
+  ["Do I get paid if I'm liquidated?", "Tripwire pays when the price reaches your trigger, not when your exchange acts. Set the trigger at your liquidation price (import your Pacifica position, copy it from your exchange, or estimate it from your leverage) and the two line up."],
+  ["Why is my premium so cheap, or so expensive?", "The premium is the chance of the price reaching your trigger before the cover ends, plus a small margin. Far triggers and short covers are cheap because they rarely pay; close triggers, long covers and wild markets cost more. The minimum premium is 0.25% of the payout: if you see it, the cover is a long shot."],
+  ["When does my cover start?", "At the next Pyth price update after you buy, usually within a minute. If that update already shows the price past your trigger, the cover is cancelled and your premium refunded, so nobody can buy cover on a move that has already happened."],
+  ["Is the money really there?", "Yes. When you buy, the program locks your full payout inside the underwriter vault on Solana. The vault refuses new cover beyond 80% of its funds, and underwriters cannot withdraw money that backs open covers."],
+  ["Who pays me, and do I need to claim?", "The payout comes from the underwriter vault. A keeper fires it automatically within seconds of a touch. Anyone can also trigger it, and Portfolio shows a claim button if a touch is live."],
+  ["How is this different from a stop-loss?", "A stop-loss sells into the same falling, thin market and can fill badly or late. Tripwire pays a fixed amount you chose in advance, in USDC, whatever happens to your position."],
+  ["Is this real money?", "Not yet. Tripwire runs on Solana devnet with test USDC from the in-app faucet. The program is unaudited hackathon software."],
+];
+
+function Faq() {
+  return (
+    <div className="mt-10">
+      <p className="eyebrow">Questions</p>
+      <h2 className="display mt-2 text-[34px] sm:text-[42px]">Good to <em>know</em></h2>
+      <div className="mt-4 grid gap-2">
+        {FAQ.map(([q, a]) => (
+          <details key={q} className="card group p-0">
+            <summary className="flex items-center justify-between gap-3 px-5 py-4 text-[15px] font-medium">
+              {q}
+              <span className="text-faint transition-transform group-open:rotate-45" aria-hidden>+</span>
+            </summary>
+            <p className="px-5 pb-5 text-[14px] leading-relaxed text-muted">{a}</p>
+          </details>
+        ))}
+      </div>
+    </div>
+  );
+}
+
 function HowItWorks() {
   const steps = [
     {
@@ -286,16 +331,7 @@ function HowItWorks() {
           </li>
         ))}
       </ol>
-      <details className="card mt-3 p-5 text-[14px] text-muted">
-        <summary className="font-medium text-fg">What exactly is guaranteed, and what isn't</summary>
-        <ul className="mt-3 grid list-disc gap-1.5 pl-5">
-          <li>A cover is a binary touch market: YES pays the full payout if the Pyth price account on Solana shows the price at or beyond the trigger at any update inside the cover window. The program checks the account is owned by the Pyth receiver, fully Wormhole-verified, for the right feed, and published inside the window.</li>
-          <li>Touches are detected from Pyth's on-chain updates. A wick that happens entirely between two updates is not a touch.</li>
-          <li>Pricing uses a driftless lognormal touch probability with a per-market volatility set by the operator, plus a spread and a minimum premium. It is a model, not a guarantee of fair value.</li>
-          <li>Tripwire is independent of your perp venue: it pays on the oracle touch whether or not your position was liquidated, and it does not prevent liquidation.</li>
-          <li>Devnet only, with test USDC from the in-app faucet. Unaudited.</li>
-        </ul>
-      </details>
+      <Faq />
     </section>
   );
 }

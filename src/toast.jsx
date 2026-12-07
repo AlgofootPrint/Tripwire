@@ -1,5 +1,5 @@
 import React, { createContext, useCallback, useContext, useRef, useState } from "react";
-import { CheckCircle2, Loader2, X, XCircle } from "lucide-react";
+import { AlertTriangle, CheckCircle2, Loader2, X, XCircle } from "lucide-react";
 import { explorer } from "./config.js";
 
 const ToastContext = createContext(null);
@@ -52,6 +52,8 @@ export function ToastProvider({ children }) {
                 <Loader2 size={16} className="animate-spin text-muted" aria-hidden />
               ) : t.kind === "success" ? (
                 <CheckCircle2 size={16} className="text-safe" aria-hidden />
+              ) : t.kind === "warn" ? (
+                <AlertTriangle size={16} className="text-amber" aria-hidden />
               ) : (
                 <XCircle size={16} className="text-wire" aria-hidden />
               )}

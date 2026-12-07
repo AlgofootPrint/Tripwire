@@ -178,3 +178,6 @@
 
 .sheet-wide { width: min(1240px, calc(100vw - 24px)); max-height: calc(100dvh - 24px); border-radius: 20px; }
 @media (max-width: 639px) { .sheet-wide { width: 100vw; max-height: 100dvh; border-radius: 0; height: 100dvh; } }
+.toast-warn { border-color: rgb(244 184 96 / 0.45); }
+details > summary { list-style: none; }
+details > summary::-webkit-details-marker { display: none; }
