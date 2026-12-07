@@ -36,8 +36,8 @@ export function VaultChart({ covers }) {
       </figcaption>
       <svg viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" className="mt-2 h-[120px] w-full" role="img" aria-label={`Cumulative premiums ${usdc(last.premiums)} and payouts ${usdc(last.payouts)}`}>
         <path d={path("premiums") + ` L${x(t1)},${H - 6} L${x(t0)},${H - 6} Z`} fill="rgb(194 242 95 / 0.08)" />
-        <path d={path("premiums")} fill="none" stroke="#c2f25f" strokeWidth="2" vectorEffect="non-scaling-stroke" />
-        <path d={path("payouts")} fill="none" stroke="#ff5a36" strokeWidth="2" vectorEffect="non-scaling-stroke" />
+        <path d={path("premiums")} fill="none" stroke="#c2f25f" className="safe-stroke" strokeWidth="2" vectorEffect="non-scaling-stroke" />
+        <path d={path("payouts")} fill="none" stroke="#ff5a36" className="wire-stroke" strokeWidth="2" vectorEffect="non-scaling-stroke" />
       </svg>
     </figure>
   );

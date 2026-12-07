@@ -25,8 +25,8 @@ export function HeroDemo() {
       <svg viewBox="0 0 432 210" className="block h-auto w-full" aria-hidden="true">
         <defs>
           <linearGradient id="hd-line" x1="0" x2="1">
-            <stop offset="0" stopColor="#eceef1" stopOpacity="0.25" />
-            <stop offset="1" stopColor="#eceef1" />
+            <stop offset="0" stopColor="#eceef1" className="ink-stop" stopOpacity="0.25" />
+            <stop offset="1" stopColor="#eceef1" className="ink-stop" />
           </linearGradient>
           <filter id="hd-glow" filterUnits="userSpaceOnUse" x="-10" y="130" width="452" height="40">
             <feGaussianBlur stdDeviation="3" result="b" />
@@ -37,12 +37,12 @@ export function HeroDemo() {
           </filter>
         </defs>
         {[40, 80, 120, 160].map((y) => (
-          <line key={y} x1="0" x2="432" y1={y} y2={y} stroke="rgb(255 255 255 / 0.04)" />
+          <line key={y} x1="0" x2="432" y1={y} y2={y} stroke="rgb(255 255 255 / 0.04)" className="line-stroke" />
         ))}
-        <line className="hd-wire" x1="0" x2="432" y1="150" y2="150" stroke="#ff5a36" strokeWidth="2" strokeDasharray="7 6" filter="url(#hd-glow)" />
+        <line className="hd-wire wire-stroke" x1="0" x2="432" y1="150" y2="150" stroke="#ff5a36" strokeWidth="2" strokeDasharray="7 6" filter="url(#hd-glow)" />
         <path className="hd-price" d={path} fill="none" stroke="url(#hd-line)" strokeWidth="2.25" strokeLinecap="round" strokeLinejoin="round" pathLength="1" />
-        <circle className="hd-hit" cx="306" cy="150" r="5" fill="#ff5a36" />
-        <circle className="hd-ring" cx="306" cy="150" r="5" fill="none" stroke="#ff5a36" strokeWidth="2" />
+        <circle className="hd-hit wire-fill" cx="306" cy="150" r="5" fill="#ff5a36" />
+        <circle className="hd-ring wire-stroke" cx="306" cy="150" r="5" fill="none" stroke="#ff5a36" strokeWidth="2" />
       </svg>
       </div>
       <div className="hd-stamp absolute right-4 top-14 flex items-center gap-2.5 rounded-xl border border-safe/40 bg-canvas/90 px-3.5 py-2.5 backdrop-blur" aria-hidden="true">

@@ -137,15 +137,15 @@ export function PriceChart({ candles, live, barrier, direction, symbol, rangeLab
       >
         <defs>
           <linearGradient id={`pc-line-${uid}`} x1="0" x2="1">
-            <stop offset="0" stopColor="#eceef1" stopOpacity="0.4" />
-            <stop offset="1" stopColor="#eceef1" stopOpacity="1" />
+            <stop offset="0" stopColor="#eceef1" className="ink-stop" stopOpacity="0.4" />
+            <stop offset="1" stopColor="#eceef1" className="ink-stop" stopOpacity="1" />
           </linearGradient>
           <linearGradient id={`pc-area-${uid}`} x1="0" x2="0" y1="0" y2="1">
-            <stop offset="0" stopColor="#eceef1" stopOpacity="0.09" />
-            <stop offset="1" stopColor="#eceef1" stopOpacity="0" />
+            <stop offset="0" stopColor="#eceef1" className="ink-stop" stopOpacity="0.09" />
+            <stop offset="1" stopColor="#eceef1" className="ink-stop" stopOpacity="0" />
           </linearGradient>
           <pattern id={`pc-hatch-${uid}`} width="8" height="8" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
-            <line x1="0" y1="0" x2="0" y2="8" stroke="#ff5a36" strokeOpacity="0.16" strokeWidth="3" />
+            <line x1="0" y1="0" x2="0" y2="8" stroke="#ff5a36" className="wire-stroke" strokeOpacity="0.16" strokeWidth="3" />
           </pattern>
           <filter id={`pc-glow-${uid}`} filterUnits="userSpaceOnUse" x="0" y="0" width={W} height={H}>
             <feGaussianBlur stdDeviation="3" result="b" />
@@ -157,9 +157,9 @@ export function PriceChart({ candles, live, barrier, direction, symbol, rangeLab
         </defs>
         {grid.map((v) => (
           <g key={v}>
-            <line x1={pad.l} x2={W - pad.r} y1={y(v)} y2={y(v)} stroke="rgb(255 255 255 / 0.05)" />
+            <line x1={pad.l} x2={W - pad.r} y1={y(v)} y2={y(v)} stroke="rgb(255 255 255 / 0.05)" className="line-stroke" />
             {!(hasBarrier && Math.abs(y(v) - by) < 18) && (
-              <text x={W - pad.r + 10} y={y(v) + 4} fill="#878d97" fontSize="11" fontFamily="var(--font-mono)">
+              <text x={W - pad.r + 10} y={y(v) + 4} fill="#878d97" className="faint-fill" fontSize="11" fontFamily="var(--font-mono)">
                 {fmtPrice(v)}
               </text>
             )}
@@ -172,13 +172,13 @@ export function PriceChart({ candles, live, barrier, direction, symbol, rangeLab
               const cx = x(c.t);
               const bw = Math.max(2, Math.min(12, (innerW / bars.length) * 0.62));
               const up = c.close >= c.open;
-              const color = up ? "#c2f25f" : "#f26d6d";
+              const color = up ? "var(--candle-up)" : "var(--candle-down)";
               const top = y(Math.max(c.open, c.close));
               const bot = y(Math.min(c.open, c.close));
               return (
                 <g key={i}>
-                  <line x1={cx} x2={cx} y1={y(c.high)} y2={y(c.low)} stroke={color} strokeOpacity="0.7" strokeWidth="1" />
-                  <rect x={cx - bw / 2} y={top} width={bw} height={Math.max(1, bot - top)} rx="1" fill={color} fillOpacity={up ? 0.85 : 0.8} />
+                  <line x1={cx} x2={cx} y1={y(c.high)} y2={y(c.low)} style={{ stroke: color }} strokeOpacity="0.7" strokeWidth="1" />
+                  <rect x={cx - bw / 2} y={top} width={bw} height={Math.max(1, bot - top)} rx="1" style={{ fill: color }} fillOpacity={up ? 0.85 : 0.8} />
                 </g>
               );
             })}
@@ -193,27 +193,27 @@ export function PriceChart({ candles, live, barrier, direction, symbol, rangeLab
           .filter((c) => c > lo && c < hi)
           .map((c, i) => (
             <g key={i}>
-              <line x1={pad.l} x2={W - pad.r} y1={y(c)} y2={y(c)} stroke="#f4b860" strokeOpacity="0.55" strokeWidth="1" strokeDasharray="2 4" />
-              <text x={pad.l + 4} y={y(c) - 5} fill="#f4b860" fillOpacity="0.9" fontSize="10" fontFamily="var(--font-mono)">
+              <line x1={pad.l} x2={W - pad.r} y1={y(c)} y2={y(c)} stroke="#f4b860" className="amber-stroke" strokeOpacity="0.55" strokeWidth="1" strokeDasharray="2 4" />
+              <text x={pad.l + 4} y={y(c) - 5} fill="#f4b860" className="amber-fill" fillOpacity="0.9" fontSize="10" fontFamily="var(--font-mono)">
                 your cover {fmtPrice(c)}
               </text>
             </g>
           ))}
         {!candleMode && (
           <>
-            <circle cx={x(last.t)} cy={y(last.v)} r="10" fill="#eceef1" opacity="0.12" className="live-ping" />
-            <circle cx={x(last.t)} cy={y(last.v)} r="4" fill="#eceef1" />
+            <circle cx={x(last.t)} cy={y(last.v)} r="10" fill="#eceef1" opacity="0.12" className="live-ping ink-fill" />
+            <circle cx={x(last.t)} cy={y(last.v)} r="4" fill="#eceef1" className="ink-fill" />
           </>
         )}
         {candleMode && live && (
           <g>
-            <line x1={pad.l} x2={W - pad.r} y1={y(live)} y2={y(live)} stroke="#eceef1" strokeOpacity="0.25" strokeDasharray="2 3" />
+            <line x1={pad.l} x2={W - pad.r} y1={y(live)} y2={y(live)} stroke="#eceef1" className="ink-stroke" strokeOpacity="0.25" strokeDasharray="2 3" />
           </g>
         )}
         {hover && !drag && (
           <g pointerEvents="none">
-            <line x1={x(hover.t)} x2={x(hover.t)} y1={pad.t} y2={H - pad.b} stroke="rgb(255 255 255 / 0.18)" />
-            <circle cx={x(hover.t)} cy={y(hover.v)} r="4" fill="#0e1013" stroke="#eceef1" strokeWidth="2" />
+            <line x1={x(hover.t)} x2={x(hover.t)} y1={pad.t} y2={H - pad.b} stroke="rgb(255 255 255 / 0.18)" className="linestrong-stroke" />
+            <circle cx={x(hover.t)} cy={y(hover.v)} r="4" fill="#0e1013" className="panel-fill ink-stroke" stroke="#eceef1" strokeWidth="2" />
           </g>
         )}
         {hasBarrier && (
@@ -229,23 +229,23 @@ export function PriceChart({ candles, live, barrier, direction, symbol, rangeLab
             style={{ cursor: editable ? (drag ? "grabbing" : "ns-resize") : "default" }}
           >
             {editable && <rect x={pad.l} y={by - 14} width={W - pad.l} height={28} fill="transparent" />}
-            <line x1={pad.l} x2={W - pad.r} y1={by} y2={by} stroke="#ff5a36" strokeWidth={drag ? 3 : 2} strokeDasharray="7 5" filter={`url(#pc-glow-${uid})`} className={drag ? "" : "wire-pulse"} />
-            <rect x={W - pad.r + 4} y={by - 13} width={pad.r - 6} height={26} rx="7" fill="#ff5a36" />
-            <text x={W - pad.r + 4 + (pad.r - 6) / 2} y={by + 4} fill="#1a0703" fontSize="11.5" fontWeight="700" textAnchor="middle" fontFamily="var(--font-mono)">
+            <line x1={pad.l} x2={W - pad.r} y1={by} y2={by} stroke="#ff5a36" strokeWidth={drag ? 3 : 2} strokeDasharray="7 5" filter={`url(#pc-glow-${uid})`} className={`wire-stroke ${drag ? "" : "wire-pulse"}`} />
+            <rect x={W - pad.r + 4} y={by - 13} width={pad.r - 6} height={26} rx="7" fill="#ff5a36" className="wire-fill" />
+            <text x={W - pad.r + 4 + (pad.r - 6) / 2} y={by + 4} fill="#1a0703" className="wireink-fill" fontSize="11.5" fontWeight="700" textAnchor="middle" fontFamily="var(--font-mono)">
               {fmtPrice(barrier)}
             </text>
             {editable && (
               <g transform={`translate(${W - pad.r - 22}, ${by})`}>
-                <circle r="11" fill="#ff5a36" />
+                <circle r="11" fill="#ff5a36" className="wire-fill" />
                 <path d="M-4 -2 L0 -6 L4 -2 M-4 2 L0 6 L4 2" fill="none" stroke="#1a0703" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
               </g>
             )}
           </g>
         )}
-        <text x={pad.l} y={H - 6} fill="#878d97" fontSize="11">
+        <text x={pad.l} y={H - 6} fill="#878d97" className="faint-fill" fontSize="11">
           {rangeLabel}
         </text>
-        <text x={W - pad.r} y={H - 6} fill="#878d97" fontSize="11" textAnchor="end">
+        <text x={W - pad.r} y={H - 6} fill="#878d97" className="faint-fill" fontSize="11" textAnchor="end">
           now
         </text>
       </svg>

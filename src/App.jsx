@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from "react";
 import { WalletMultiButton } from "@solana/wallet-adapter-react-ui";
-import { Code2 } from "lucide-react";
+import { Code2, Moon, Sun } from "lucide-react";
+import { useTheme } from "./useTheme.js";
 import { useTripwire } from "./useTripwire.js";
 import { CoverBuilder } from "./components/CoverBuilder.jsx";
 import { HeroDemo } from "./components/HeroDemo.jsx";
@@ -43,6 +44,7 @@ export default function App() {
   const route = useRoute();
   const toast = useToast();
   const alerts = useAlerts(state, toast);
+  const { theme, toggle: toggleTheme } = useTheme();
   const { protocol, prices, account } = state;
   const activeMine = state.myCovers.filter((c) => c.status === 0).length;
   useEffect(() => {
@@ -73,6 +75,15 @@ export default function App() {
               {usdc(account.usdc)}
             </span>
           )}
+          <button
+            className="btn-ghost h-9 w-9 px-0"
+            onClick={toggleTheme}
+            aria-label={theme === "light" ? "Switch to dark mode" : "Switch to light mode"}
+            title={theme === "light" ? "Dark mode" : "Light mode"}
+            data-testid="theme-toggle"
+          >
+            {theme === "light" ? <Moon size={16} aria-hidden /> : <Sun size={16} aria-hidden />}
+          </button>
           <WalletMultiButton />
         </div>
       </header>
@@ -244,28 +255,28 @@ function HeroStat({ label, value, format }) {
 function StepArt({ n }) {
   return (
     <svg viewBox="0 0 240 64" preserveAspectRatio="xMinYMid meet" className="mb-4 h-16 w-full max-w-[300px]" aria-hidden="true">
-      <line x1="0" x2="240" y1="44" y2="44" stroke="#ff5a36" strokeWidth="2" strokeDasharray="6 5" opacity={n === 0 ? 1 : 0.5} />
+      <line x1="0" x2="240" y1="44" y2="44" stroke="#ff5a36" className="wire-stroke" strokeWidth="2" strokeDasharray="6 5" opacity={n === 0 ? 1 : 0.5} />
       {n === 0 && (
         <>
-          <path d="M0 22 C40 16 70 30 110 20 S180 12 240 18" fill="none" stroke="#eceef1" strokeOpacity="0.55" strokeWidth="2" />
-          <rect x="196" y="35" width="44" height="18" rx="5" fill="#ff5a36" />
-          <text x="218" y="48" textAnchor="middle" fill="#1a0703" fontSize="10" fontWeight="600" fontFamily="var(--font-mono)">LIQ</text>
+          <path d="M0 22 C40 16 70 30 110 20 S180 12 240 18" fill="none" stroke="#eceef1" className="ink-stroke" strokeOpacity="0.55" strokeWidth="2" />
+          <rect x="196" y="35" width="44" height="18" rx="5" fill="#ff5a36" className="wire-fill" />
+          <text x="218" y="48" textAnchor="middle" fill="#1a0703" className="wireink-fill" fontSize="10" fontWeight="600" fontFamily="var(--font-mono)">LIQ</text>
         </>
       )}
       {n === 1 && (
         <>
-          <path d="M0 22 C40 16 70 30 110 20 S180 12 240 18" fill="none" stroke="#eceef1" strokeOpacity="0.35" strokeWidth="2" />
-          <rect x="0" y="4" width="240" height="6" rx="3" fill="rgb(255 255 255 / 0.06)" />
-          <rect x="0" y="4" width="62" height="6" rx="3" fill="#f4b860" />
-          <text x="70" y="10" fill="#f4b860" fontSize="10" fontFamily="var(--font-mono)" dominantBaseline="middle">p(touch)</text>
+          <path d="M0 22 C40 16 70 30 110 20 S180 12 240 18" fill="none" stroke="#eceef1" className="ink-stroke" strokeOpacity="0.35" strokeWidth="2" />
+          <rect x="0" y="4" width="240" height="6" rx="3" fill="rgb(255 255 255 / 0.06)" className="meter-track" />
+          <rect x="0" y="4" width="62" height="6" rx="3" fill="#f4b860" className="amber-fill" />
+          <text x="70" y="10" fill="#f4b860" className="amber-fill" fontSize="10" fontFamily="var(--font-mono)" dominantBaseline="middle">p(touch)</text>
         </>
       )}
       {n === 2 && (
         <>
-          <path d="M0 18 C40 14 70 22 100 20 L128 52 L146 26 S200 18 240 22" fill="none" stroke="#eceef1" strokeOpacity="0.7" strokeWidth="2" strokeLinejoin="round" />
-          <circle cx="121" cy="44" r="5" fill="#ff5a36" />
+          <path d="M0 18 C40 14 70 22 100 20 L128 52 L146 26 S200 18 240 22" fill="none" stroke="#eceef1" className="ink-stroke" strokeOpacity="0.7" strokeWidth="2" strokeLinejoin="round" />
+          <circle cx="121" cy="44" r="5" fill="#ff5a36" className="wire-fill" />
           <rect x="160" y="2" width="80" height="24" rx="6" fill="rgb(194 242 95 / 0.12)" stroke="rgb(194 242 95 / 0.45)" />
-          <text x="200" y="18" textAnchor="middle" fill="#c2f25f" fontSize="11" fontWeight="600" fontFamily="var(--font-mono)">PAID</text>
+          <text x="200" y="18" textAnchor="middle" fill="#c2f25f" className="safe-fill" fontSize="11" fontWeight="600" fontFamily="var(--font-mono)">PAID</text>
         </>
       )}
     </svg>
