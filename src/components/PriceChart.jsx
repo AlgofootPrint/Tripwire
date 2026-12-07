@@ -144,9 +144,11 @@ export function PriceChart({ candles, live, barrier, direction, symbol, rangeLab
         {grid.map((v) => (
           <g key={v}>
             <line x1={pad.l} x2={W - pad.r} y1={y(v)} y2={y(v)} stroke="rgb(255 255 255 / 0.05)" />
-            <text x={W - pad.r + 10} y={y(v) + 4} fill="#878d97" fontSize="11" fontFamily="var(--font-mono)">
-              {fmtPrice(v)}
-            </text>
+            {!(hasBarrier && Math.abs(y(v) - by) < 18) && (
+              <text x={W - pad.r + 10} y={y(v) + 4} fill="#878d97" fontSize="11" fontFamily="var(--font-mono)">
+                {fmtPrice(v)}
+              </text>
+            )}
           </g>
         ))}
         {zone && zone.h > 0 && <rect x={pad.l} y={zone.y} width={innerW} height={zone.h} fill="url(#pc-hatch)" />}

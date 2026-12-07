@@ -307,8 +307,8 @@ export function CoverBuilder({ state, onBought }) {
 
         <label className="grid gap-1.5">
           <span className="flex items-baseline justify-between gap-2">
-            <span className="label">Trigger price (your liquidation)</span>
-            <span className="text-[11px] text-faint">or drag the red wire on the chart</span>
+            <span className="label">Trigger (your liquidation)</span>
+            <span className="whitespace-nowrap text-[11px] text-faint">or drag the wire</span>
           </span>
           <input className="field" inputMode="decimal" value={trigger} onChange={(e) => setTrigger(e.target.value.replace(/[^0-9.]/g, ""))} aria-describedby="trigger-help" />
           <span id="trigger-help" className="flex flex-wrap gap-1.5">
